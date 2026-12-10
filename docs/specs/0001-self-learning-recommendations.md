@@ -53,7 +53,7 @@ The recommender is a static snapshot. One model was trained once on the MovieLen
 
 ### 1. Storage
 - **Database:** SQLAlchemy 2.0. The URL is `MRS_DATABASE_URL`, defaulting to `sqlite:///<MRS_HOME>/db/mrs.sqlite3`, with WAL mode and a 5 s busy timeout.
-- **Migrations:** Alembic, with its environment shipped inside the package (`movie_recommendation_system/db/migrations`) so it works from the installed wheel in Docker. It uses `render_as_batch` for SQLite.
+- **Migrations:** Alembic, with its environment shipped inside the package (`mrs/db/migrations`) so it works from the installed wheel in Docker. It uses `render_as_batch` for SQLite.
 
 **Tables (migration `0001_initial`)**
 

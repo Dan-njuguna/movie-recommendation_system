@@ -33,4 +33,4 @@ EXPOSE 8000
 
 # Runs `movie-recommender init` (Alembic migrations + an active model) before the command.
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["uvicorn", "movie_recommendation_system.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "mrs.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

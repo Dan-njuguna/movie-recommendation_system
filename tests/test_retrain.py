@@ -7,12 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from movie_recommendation_system import registry
-from movie_recommendation_system.api.app import create_app
-from movie_recommendation_system.config import Settings
-from movie_recommendation_system.db.engine import session_scope
-from movie_recommendation_system.db.tables import ModelVersion
-from movie_recommendation_system.pipelines.training import (
+from mrs import registry
+from mrs.api.app import create_app
+from mrs.config import Settings
+from mrs.db.engine import session_scope
+from mrs.db.tables import ModelVersion
+from mrs.pipelines.training import (
     HOLDOUT_FILE,
     RetrainLocked,
     TrainParams,
@@ -135,7 +135,7 @@ def test_only_one_retrain_at_a_time(fresh_home):
 
 
 def test_admin_can_roll_back(reload_client):
-    from movie_recommendation_system.auth.api_keys import create_api_key
+    from mrs.auth.api_keys import create_api_key
 
     with session_scope() as session:
         _, key = create_api_key(session, "admin", is_admin=True)

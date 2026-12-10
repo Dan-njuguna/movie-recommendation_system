@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from movie_recommendation_system.recommend.similarity import build_similarity, quality_scores
+from mrs.recommend.similarity import build_similarity, quality_scores
 from tests.conftest import cluster_of
 
 
@@ -19,7 +19,7 @@ def test_neighbours_are_sorted_exclude_self_and_follow_taste(home):
     table = pd.read_csv(home / "data" / "ratings.csv")
     users = {u: i for i, u in enumerate(table["userId"].unique())}
     movies = {m: i for i, m in enumerate(table["movieId"].unique())}
-    from movie_recommendation_system.catalog import get_catalog
+    from mrs.catalog import get_catalog
 
     catalog = get_catalog()
     genres = [()] * len(movies)

@@ -19,7 +19,7 @@ Design and decisions: [docs/specs/0001-self-learning-recommendations.md](docs/sp
 
 ## Project layout
 ```text
-src/movie_recommendation_system/
+src/mrs/
 ├── api/            # FastAPI app, routers, schemas, Stoplight docs page, static web UI
 ├── auth/           # passwords (argon2), JWT tokens, API keys, accounts
 ├── db/             # SQLAlchemy engine and tables, Alembic migrations
@@ -130,7 +130,7 @@ uv run pytest                                       # tests
 To add a package, run `uv add <package>`. To upgrade everything, run `uv lock --upgrade && uv sync`.
 
 ## Versioning
-The version lives in one place, `version` in `pyproject.toml`, and follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The package reads it at runtime (`movie_recommendation_system.__version__`, `movie-recommender --version`, and the API docs), so never edit it anywhere else. Bump it with uv, which also updates `uv.lock`:
+The version lives in one place, `version` in `pyproject.toml`, and follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`). The package reads it at runtime (`mrs.__version__`, `movie-recommender --version`, and the API docs), so never edit it anywhere else. Bump it with uv, which also updates `uv.lock`:
 
 ```bash
 uv version --bump patch   # bug fixes only:               0.3.0 -> 0.3.1

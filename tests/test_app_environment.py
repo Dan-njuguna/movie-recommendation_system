@@ -1,9 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from movie_recommendation_system.api.app import create_app
-from movie_recommendation_system.config import Settings
-from movie_recommendation_system.db.migrate import alembic_config
+from mrs.api.app import create_app
+from mrs.config import Settings
+from mrs.db.migrate import alembic_config
 
 
 @pytest.mark.parametrize(

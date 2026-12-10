@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from movie_recommendation_system.recommend.signals import _latest_wins, implicit_ratings
+from mrs.recommend.signals import _latest_wins, implicit_ratings
 
 
 def _df(rows, columns):

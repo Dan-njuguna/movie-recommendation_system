@@ -39,8 +39,8 @@ def test_recommendations_exclude_everything_seen(client, user):
 
 
 def test_deleting_feedback_invalidates_cached_fold_in(client, user):
-    from movie_recommendation_system.db.engine import session_scope
-    from movie_recommendation_system.db.tables import UserEmbedding
+    from mrs.db.engine import session_scope
+    from mrs.db.tables import UserEmbedding
 
     h = user["headers"]
     for movie_id in (21, 22, 23):

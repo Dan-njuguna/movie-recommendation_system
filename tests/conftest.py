@@ -56,8 +56,8 @@ def write_dataset(data_dir: Path) -> None:
 
 def make_home(root: Path) -> Path:
     """Create a home with the dataset, point MRS_HOME at it and run ``init`` (trains a tiny model)."""
-    from movie_recommendation_system.pipelines.bootstrap import init
-    from movie_recommendation_system.pipelines.training import TrainParams
+    from mrs.pipelines.bootstrap import init
+    from mrs.pipelines.training import TrainParams
 
     write_dataset(root / "data")
     os.environ["MRS_HOME"] = str(root)
@@ -78,7 +78,7 @@ def fresh_home(tmp_path) -> Path:
 
 @pytest.fixture
 def client(home) -> Iterator[TestClient]:
-    from movie_recommendation_system.api.app import create_app
+    from mrs.api.app import create_app
 
     os.environ["MRS_HOME"] = str(home)
     with TestClient(create_app()) as client:
@@ -97,8 +97,8 @@ def user(client) -> dict:
 
 @pytest.fixture
 def service_headers(client) -> dict:
-    from movie_recommendation_system.auth.api_keys import create_api_key
-    from movie_recommendation_system.db.engine import session_scope
+    from mrs.auth.api_keys import create_api_key
+    from mrs.db.engine import session_scope
 
     with session_scope() as session:
         _, key = create_api_key(session, "tests")
@@ -107,8 +107,8 @@ def service_headers(client) -> dict:
 
 @pytest.fixture
 def admin_headers(client) -> dict:
-    from movie_recommendation_system.auth.api_keys import create_api_key
-    from movie_recommendation_system.db.engine import session_scope
+    from mrs.auth.api_keys import create_api_key
+    from mrs.db.engine import session_scope
 
     with session_scope() as session:
         _, key = create_api_key(session, "tests-admin", is_admin=True)
