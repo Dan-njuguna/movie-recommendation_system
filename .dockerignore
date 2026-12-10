@@ -8,3 +8,14 @@ notebooks/
 *.ipynb
 .git
 .gitignore
+.venv
+!README.md
+.env
+db/*.sqlite3*
+db/.jwt_secret
+models/versions/.tmp-*
+models/.retrain.lock
+tests/
+docs/
+work/
+frontend/

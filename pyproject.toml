@@ -1,0 +1,54 @@
+[project]
+name = "movie-recommendation-system"
+version = "0.3.0"
+description = "Movie recommendations with a matrix factorization collaborative filtering model, served by FastAPI"
+readme = "README.md"
+authors = [
+    { name = "Dan-njuguna", email = "njugush020@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi[standard]>=0.166.0",
+    "filelock>=4.4.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pwdlib[argon2]>=0.4.2",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "python-multipart>=0.0.34",
+    "scikit-learn>=1.10.0",
+    "scipy>=1.18.1",
+    "sqlalchemy>=2.1.10",
+    "torch>=2.15.0",
+    "tqdm>=4.70.1",
+]
+
+[project.scripts]
+movie-recommender = "movie_recommendation_system.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+# CPU-only PyTorch: pull torch from the PyTorch CPU wheel index so no
+# CUDA/nvidia-* or triton packages get downloaded.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
