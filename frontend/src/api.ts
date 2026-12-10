@@ -4,6 +4,7 @@ export type Movie = {
   year: number | null;
   genres: string[];
   avg_rating: number | null;
+  rating_source: "model" | "external" | null;
   imdb_url: string | null;
   tmdb_url: string | null;
   source: "movielens" | "tmdb" | "imdb";
@@ -16,11 +17,11 @@ export type Movie = {
 
 export const isNewMovie = (movie: Movie) => movie.source !== "movielens";
 
-/** "★ 4.2" from the model, or "★ 8.1/10" from TMDB/IMDb votes for movies it has not learned yet. */
+/** Always on the app's 1–5 scale. Ratings converted from TMDB/IMDb (1–10) name their source. */
 export function ratingLabel(movie: Movie): string | null {
-  if (movie.avg_rating !== null) return `★ ${movie.avg_rating.toFixed(1)}`;
-  if (movie.external_rating !== null) return `★ ${movie.external_rating.toFixed(1)}/10`;
-  return null;
+  if (movie.avg_rating === null) return null;
+  const stars = `★ ${movie.avg_rating.toFixed(1)}`;
+  return movie.rating_source === "external" ? `${stars} (${movie.source === "tmdb" ? "TMDB" : "IMDb"})` : stars;
 }
 
 export type MovieMedia = {

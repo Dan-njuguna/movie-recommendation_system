@@ -185,3 +185,16 @@ class CatalogSync(Base):
     added: Mapped[int] = mapped_column(Integer, default=0)
     updated: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(String(500))
+
+
+class RatingCalibration(Base):
+    """A monotone map from external 1–10 ratings to the app's 1–5 scale, fitted on movies that
+    are both in MovieLens and in the external source. The newest row is used."""
+
+    __tablename__ = "rating_calibrations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(16))
+    fitted_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    n_pairs: Mapped[int] = mapped_column(Integer)
+    knots: Mapped[dict] = mapped_column(JSON)  # {"x": [...1–10], "y": [...1–5]}, x ascending

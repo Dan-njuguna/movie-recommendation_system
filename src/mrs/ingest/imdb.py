@@ -12,6 +12,7 @@ import io
 from collections.abc import Iterator
 from datetime import date
 
+from mrs.ingest.calibration import calibrate_from_imdb
 from mrs.ingest.genres import to_movielens
 from mrs.ingest.http import open_stream
 from mrs.ingest.store import MovieStore
@@ -56,6 +57,7 @@ def popular_titles(base_url: str, min_votes: int, opener=open_stream) -> dict[st
 def sync_imdb(store: MovieStore, base_url: str, today: date, *, lookback_years: int, min_votes: int,
               opener=open_stream) -> None:
     ratings = popular_titles(base_url, min_votes, opener)
+    store.counts.calibration_pairs = calibrate_from_imdb(store.session, ratings, store.movielens_by_imdb)
     first_year = today.year - lookback_years
     rows = _columns(_rows(f"{base_url}/title.basics.tsv.gz", opener),
                     "tconst", "titleType", "primaryTitle", "isAdult", "startYear", "runtimeMinutes", "genres")

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from mrs.config import get_paths, get_settings
@@ -25,10 +26,33 @@ NO_GENRES = "(no genres listed)"
 TMDB_IMAGES = "https://image.tmdb.org/t/p"
 
 # External ratings are shrunk towards a neutral prior so a few thousand (often brigaded)
-# votes cannot make a movie look like a masterpiece; see ``external_quality``. On the real
-# IMDb data, new titles rated 9.8–10 on 1–5k votes otherwise outranked Dune: Part Two.
+# votes cannot make a movie look like a masterpiece. On the real IMDb data, new titles rated
+# 9.8–10 on 1–5k votes otherwise outranked Dune: Part Two. The shrunk 1–10 value is then put
+# on the app's 1–5 scale by the fitted ``Calibration`` (see ``mrs.ingest.calibration``).
 EXTERNAL_PRIOR_MEAN = 6.0  # on the 1–10 scale
 EXTERNAL_PRIOR_VOTES = 10_000
+
+
+class Calibration:
+    """Apply stored knots; without any, fall back to the straight 1–10 -> 1–5 line."""
+
+    def __init__(self, knots: dict | None = None):
+        self.x = np.asarray(knots["x"], dtype=float) if knots else None
+        self.y = np.asarray(knots["y"], dtype=float) if knots else None
+
+    @property
+    def fitted(self) -> bool:
+        return self.x is not None
+
+    def to_5(self, rating_10: float) -> float:
+        if self.x is None:
+            return 1.0 + (rating_10 - 1.0) * 4.0 / 9.0
+        return float(np.interp(rating_10, self.x, self.y))
+
+
+def shrunk_rating(rating_10: float | None, votes: int) -> float:
+    votes = votes if rating_10 is not None else 0
+    return (EXTERNAL_PRIOR_VOTES * EXTERNAL_PRIOR_MEAN + votes * (rating_10 or 0.0)) / (EXTERNAL_PRIOR_VOTES + votes)
 
 
 @dataclass(frozen=True)
@@ -45,6 +69,7 @@ class Movie:
     overview: str | None = None
     external_rating: float | None = None  # vote-weighted TMDB/IMDb average, 1–10
     external_votes: int = 0
+    rating_5: float | None = None  # shrunk and calibrated external rating on the app's 1–5 scale
 
     @property
     def is_external(self) -> bool:
@@ -56,17 +81,14 @@ class Movie:
         return self.year is not None and self.year <= today.year
 
     def external_quality(self) -> float:
-        """Bayesian-shrunk external rating scaled to [0, 1] (0.5 when there are no votes)."""
-        votes = self.external_votes if self.external_rating is not None else 0
-        avg = ((EXTERNAL_PRIOR_VOTES * EXTERNAL_PRIOR_MEAN + votes * (self.external_rating or 0.0))
-               / (EXTERNAL_PRIOR_VOTES + votes))
-        return min(max((avg - 1.0) / 9.0, 0.0), 1.0)
+        """The calibrated external rating scaled from 1–5 to [0, 1]."""
+        rating = self.rating_5 if self.rating_5 is not None else Calibration().to_5(EXTERNAL_PRIOR_MEAN)
+        return min(max((rating - 1.0) / 4.0, 0.0), 1.0)
 
     def external_avg_5(self) -> float | None:
-        """The external rating moved onto the app's 1–5 scale, for display."""
-        if self.external_rating is None or not self.external_votes:
-            return None
-        return 1.0 + (self.external_rating - 1.0) * 4.0 / 9.0
+        """The shrunk, calibrated external rating on the app's 1–5 scale. Like the model's
+        Bayesian average, it is what ranking uses, so displayed numbers and sort order agree."""
+        return self.rating_5 if self.external_votes else None
 
 
 def display_title(name: str, year: int | None) -> str:
@@ -90,9 +112,10 @@ def _combined_rating(row) -> tuple[float | None, int]:
     return sum(a * n for a, n in pairs) / votes, votes
 
 
-def movie_from_row(row) -> Movie:
+def movie_from_row(row, calibration: "Calibration | None" = None) -> Movie:
     """A ``Movie`` from a ``CatalogMovie`` row."""
     rating, votes = _combined_rating(row)
+    calibration = calibration or Calibration()
     sources = list(row.sources or [])
     return Movie(
         movie_id=int(row.movie_id),
@@ -107,6 +130,7 @@ def movie_from_row(row) -> Movie:
         overview=row.overview,
         external_rating=round(rating, 3) if rating is not None else None,
         external_votes=votes,
+        rating_5=round(calibration.to_5(shrunk_rating(rating, votes)), 4),
     )
 
 
@@ -168,14 +192,15 @@ def _db_stamp() -> tuple | None:
     from sqlalchemy.exc import SQLAlchemyError
 
     from mrs.db.engine import session_scope
-    from mrs.db.tables import CatalogMovie
+    from mrs.db.tables import CatalogMovie, RatingCalibration
 
     try:
         with session_scope() as session:
             count, newest = session.execute(
                 select(func.count(), func.max(CatalogMovie.updated_at)).select_from(CatalogMovie)
             ).one()
-        return int(count), newest
+            calibration = session.scalar(select(func.max(RatingCalibration.id)))
+        return int(count), newest, calibration
     except SQLAlchemyError:
         return None
 
@@ -184,10 +209,12 @@ def _db_movies() -> list[Movie]:
     from sqlalchemy import select
 
     from mrs.db.engine import session_scope
-    from mrs.db.tables import CatalogMovie
+    from mrs.db.tables import CatalogMovie, RatingCalibration
 
     with session_scope() as session:
-        return [movie_from_row(row) for row in session.scalars(select(CatalogMovie))]
+        latest = session.scalar(select(RatingCalibration).order_by(RatingCalibration.id.desc()).limit(1))
+        calibration = Calibration(latest.knots if latest else None)
+        return [movie_from_row(row, calibration) for row in session.scalars(select(CatalogMovie))]
 
 
 @dataclass

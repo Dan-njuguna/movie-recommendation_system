@@ -110,7 +110,8 @@ def _run_source(source: str, today: date, **overrides) -> SourceResult:
         run.status, run.finished_at = "ok", utcnow()
         run.fetched, run.added, run.updated = counts.fetched, counts.added, counts.updated
     message = (f"{source}: {counts.fetched} fetched, {counts.added} added, {counts.updated} updated, "
-               f"{counts.skipped} already in MovieLens" + (f", {counts.failed} failed" if counts.failed else ""))
+               f"{counts.skipped} already in MovieLens" + (f", {counts.failed} failed" if counts.failed else "")
+               + (f"; rating calibration refitted on {counts.calibration_pairs} movies" if counts.calibration_pairs else ""))
     logger.info(message)
     return SourceResult(source, "ok", counts, message)
 
@@ -120,7 +121,7 @@ def sync_movies(sources: tuple[str, ...] = SOURCES, today: date | None = None, *
     today = today or utcnow().date()
     with sync_lock():
         results = [_run_source(source, today, **overrides) for source in sources]
-    if any(r.counts and (r.counts.added or r.counts.updated) for r in results):
+    if any(r.counts and (r.counts.added or r.counts.updated or r.counts.calibration_pairs) for r in results):
         refresh_catalog()
     return results
 

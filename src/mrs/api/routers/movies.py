@@ -25,7 +25,7 @@ def _sort_rating(movie: Movie, avg: dict[int, float]) -> float:
     """The model's Bayesian average, or the shrunk external rating for movies it has not learned."""
     if movie.movie_id in avg:
         return avg[movie.movie_id]
-    return 1.0 + 4.0 * movie.external_quality() if movie.is_external else 0.0
+    return movie.external_avg_5() or 0.0
 
 
 @router.get("/movies", response_model=MoviePage, summary="Browse and search movies")

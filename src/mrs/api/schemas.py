@@ -31,7 +31,11 @@ class MovieOut(BaseModel):
     genres: list[str]
     imdb_url: str | None
     tmdb_url: str | None
-    avg_rating: float | None = Field(None, description="Bayesian average rating (1–5) under the active model.")
+    avg_rating: float | None = Field(None, description=(
+        "Average rating on the app's 1–5 scale: the Bayesian average under the active model or, "
+        "for synced movies the model has not learned yet, the TMDB/IMDb rating converted from 1–10 "
+        "(see `rating_source`)."))
+    rating_source: Literal["model", "external"] | None = None
     source: Literal["movielens", "tmdb", "imdb"] = Field(
         "movielens", description="Where the movie came from: the MovieLens snapshot, or a TMDB/IMDb sync."
     )
@@ -39,17 +43,20 @@ class MovieOut(BaseModel):
     poster_url: str | None = None
     overview: str | None = None
     external_rating: float | None = Field(
-        None, description="Vote-weighted TMDB/IMDb rating (1–10), for movies added by a sync."
+        None, description="Raw vote-weighted TMDB/IMDb rating on their 1–10 scale, for reference only."
     )
     external_votes: int | None = None
 
     @classmethod
     def of(cls, movie: Movie, avg_rating: float | None = None) -> "MovieOut":
+        rating_source = "model" if avg_rating is not None else None
+        if avg_rating is None and (converted := movie.external_avg_5()) is not None:
+            avg_rating, rating_source = converted, "external"
         return cls(
             movie_id=movie.movie_id, title=movie.title, year=movie.year, genres=list(movie.genres),
             imdb_url=movie.imdb_url, tmdb_url=movie.tmdb_url,
             avg_rating=round(avg_rating, 3) if avg_rating is not None else None,
-            source=movie.source, release_date=movie.release_date, poster_url=movie.poster_url,
+            rating_source=rating_source, source=movie.source, release_date=movie.release_date, poster_url=movie.poster_url,
             overview=movie.overview, external_rating=movie.external_rating,
             external_votes=movie.external_votes or None,
         )

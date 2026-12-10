@@ -215,6 +215,12 @@ def test_synced_movies_are_browsable(synced_client):
     assert page["items"][1]["source"] == "tmdb"
     assert page["items"][1]["release_date"] == (TODAY - timedelta(days=10)).isoformat()
     assert page["items"][1]["external_rating"] == 8.1
+    # Shown on the app's 1–5 scale: shrunk toward 6/10 by a 10,000-vote prior, then 1–10 -> 1–5.
+    shrunk = (10_000 * 6.0 + 4000 * 8.1) / 14_000
+    assert page["items"][1]["avg_rating"] == pytest.approx(1 + (shrunk - 1) * 4 / 9, abs=1e-3)
+    assert page["items"][1]["rating_source"] == "external"
+    movielens = synced_client.get("/movies/1").json()
+    assert movielens["rating_source"] == "model" and 1 <= movielens["avg_rating"] <= 5
 
     found = synced_client.get("/movies", params={"search": "robot"}).json()["items"]
     similar = synced_client.get(f"/movies/{found[0]['movie_id']}/similar", params={"k": 5}).json()
@@ -269,3 +275,38 @@ def test_admin_sees_sync_history(synced_client):
     status = synced_client.get("/admin/catalog", headers={"X-API-Key": key}).json()
     assert status["synced_movies"] == 2
     assert status["recent_syncs"][0]["source"] == "tmdb" and status["recent_syncs"][0]["added"] == 2
+
+
+def test_calibration_learns_a_monotone_map_and_needs_enough_pairs():
+    import numpy as np
+
+    from mrs.catalog import Calibration
+    from mrs.ingest.calibration import MIN_PAIRS, fit
+
+    rng = np.random.default_rng(0)
+    imdb = rng.uniform(4.0, 9.3, 2000)
+    # Our raters: compressed and lower than a straight 1–10 -> 1–5 line.
+    ours = np.clip(1.5 + (imdb - 4.0) * 0.5 + rng.normal(0, 0.15, imdb.size), 1, 5)
+    calibration = Calibration(fit(imdb, ours))
+    assert calibration.fitted
+    assert calibration.to_5(9.2) > calibration.to_5(8.4) > calibration.to_5(6.0)
+    assert calibration.to_5(8.4) == pytest.approx(1.5 + 4.4 * 0.5, abs=0.1)
+    assert calibration.to_5(8.4) < Calibration().to_5(8.4)  # the line overrates it
+    assert 1.0 <= calibration.to_5(1.0) and calibration.to_5(10.0) <= 5.0
+    assert fit(imdb[:MIN_PAIRS - 1], ours[:MIN_PAIRS - 1]) is None
+    assert Calibration().to_5(10.0) == 5.0 and Calibration().to_5(1.0) == 1.0
+
+
+def test_catalog_applies_the_newest_calibration(fresh_home, network):
+    from mrs.catalog import refresh_catalog, shrunk_rating
+    from mrs.db.engine import session_scope
+    from mrs.db.tables import RatingCalibration
+    from mrs.ingest.sync import sync_movies
+
+    sync_movies(("tmdb",))
+    robot = next(m for m in refresh_catalog().external if m.title.startswith("Robot"))
+    with session_scope() as session:  # everything external maps to 2.0 .. 3.0
+        session.add(RatingCalibration(source="imdb", n_pairs=500, knots={"x": [1.0, 10.0], "y": [2.0, 3.0]}))
+    robot = refresh_catalog().get(robot.movie_id)
+    assert robot.rating_5 == pytest.approx(2.0 + (shrunk_rating(8.1, 4000) - 1.0) / 9.0, abs=1e-3)
+    assert robot.external_quality() == pytest.approx((robot.rating_5 - 1) / 4)

@@ -28,6 +28,7 @@ class Counts:
     updated: int = 0
     skipped: int = 0  # already in MovieLens
     failed: int = 0
+    calibration_pairs: int = 0  # > 0 when this run fitted a new rating calibration
     added_ids: list[int] = field(default_factory=list)
 
 
@@ -42,7 +43,10 @@ class MovieStore:
         self.by_imdb = {r.imdb_id: r for r in rows if r.imdb_id}
         movielens = Catalog.load_csv(get_paths().movies_csv, get_paths().links_csv).values()
         self.movielens_tmdb = {int(m.tmdb_url.rsplit("/", 1)[-1]) for m in movielens if m.tmdb_url}
-        self.movielens_imdb = {m.imdb_url.rstrip("/").rsplit("/", 1)[-1] for m in movielens if m.imdb_url}
+        self.movielens_by_imdb = {
+            m.imdb_url.rstrip("/").rsplit("/", 1)[-1]: m.movie_id for m in movielens if m.imdb_url
+        }
+        self.movielens_imdb = set(self.movielens_by_imdb)
         top = session.scalar(select(func.max(CatalogMovie.movie_id)))
         self.next_id = max(top or 0, FIRST_CATALOG_MOVIE_ID - 1) + 1
         self.counts = Counts()

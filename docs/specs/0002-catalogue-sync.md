@@ -27,7 +27,12 @@ A second problem follows from the first: the recommender can only score movies t
    - If the trained list runs short, new movies fill the rest, and vice versa.
    - Once a synced movie is rated, the existing retrain loop puts it in the training table and the next version learns an embedding for it; from then on it competes like any other movie.
 6. **Freshness in the API:** each process reloads the catalogue when `(count, max(updated_at))` of `catalog_movies` changes, checked at most every `MRS_CATALOG_RELOAD_SECONDS` (default 60). The sync command refreshes its own process immediately.
-7. **Scheduling:** a `catalog` Compose service runs `movie-recommender sync-movies --every 12h`, like `trainer`. A file lock (`db/.catalog-sync.lock`) stops overlapping runs. Each run and source is logged in `catalog_syncs`; one failing source does not stop the other.
+7. **One rating scale (1–5), calibrated.** Users rate 1–5; IMDb and TMDB use 1–10. External scores never enter the training table or users' ratings; they only rank and label synced movies the model has not learned.
+   - Each external score is first shrunk toward 6/10 (prior of 10,000 votes), then mapped to 1–5 by a **calibration** learned from movies in both catalogues: every IMDb sync pairs the IMDb rating of each MovieLens movie (≥1,000 IMDb votes, ≥10 MovieLens ratings) with its MovieLens Bayesian average (the same number the app shows) and fits an isotonic (monotone) regression. The knots go in `rating_calibrations` (migration `0004`); the newest row is used. With fewer than 200 pairs nothing is stored and the previous calibration, or a straight 1–10→1–5 line, stays.
+   - Measured on the real data (2,267 pairs): IMDb 8.4 → 3.91 (the straight line gave 4.29), 9.2 → 4.22 (4.64). *Dune: Part Two* now sits at 3.91, below *The Godfather* (4.21) and *Shawshank* (4.37), instead of above them.
+   - The API shows one `avg_rating` on 1–5 with `rating_source` (`model` | `external`); the raw 1–10 value stays in `external_rating` for reference. The UI labels converted ratings, e.g. "★ 3.9 (IMDb)". Sort order and displayed numbers use the same value.
+   - TMDB scores use the IMDb-fitted map (there is no TMDB rating for MovieLens movies without one API call each); where both exist they are vote-weighted first.
+8. **Scheduling:** a `catalog` Compose service runs `movie-recommender sync-movies --every 12h`, like `trainer`. A file lock (`db/.catalog-sync.lock`) stops overlapping runs. Each run and source is logged in `catalog_syncs`; one failing source does not stop the other.
 
 ## Implementation notes
 - **Measured on the real IMDb dump** (2024–2026, ≥1,000 votes): 3,950 movies added in 3.5 min; recommendations with that pool take 40–150 ms. The first weighting (500-vote prior, no vote term) filled the new-movie slots with 2026 titles rated 9.8–10.0 on 1–5k votes (likely brigaded) ahead of *Dune: Part Two* (8.4, 813k votes). The 10,000-vote prior and the vote-count term fix that.
@@ -57,7 +62,7 @@ A second problem follows from the first: the recommender can only score movies t
 - **No sources configured:** the `catalog` service reports both as disabled and does nothing.
 
 ## Rollback
-`movie-recommender db downgrade 0002` drops both tables; the API then serves the MovieLens catalogue only. Ratings of synced movies stay in `ratings` but are ignored by the catalogue check.
+`movie-recommender db downgrade 0002` drops the sync and calibration tables; the API then serves the MovieLens catalogue only. Ratings of synced movies stay in `ratings` but are ignored by the catalogue check.
 
 ## Not done
 - Synced movies' posters come from TMDB; IMDb-only rows rely on the web UI's existing IMDb poster lookup.

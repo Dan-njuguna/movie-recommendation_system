@@ -9,6 +9,7 @@ This documentation will not carry the heavy lifting for why I opted for Matrix F
 - **Keeps the catalogue current:** the `catalog` service (`movie-recommender sync-movies --every 12h`) adds new releases from TMDB and, if you opt in, recent well-voted movies from IMDb's datasets. It matches movies by TMDB and IMDb ID, so nothing is added twice, and refreshes votes on each run.
   - New movies are recommendable straight away: about 20% of each list (`MRS_NEW_RELEASE_SHARE`) is reserved for movies the model has not learned yet, ranked by genre match with what you liked (or your favourite genres), their TMDB/IMDb rating and how recent they are. They show `source = "new"`.
   - Once people rate them, the next retrain learns them like any other movie.
+  - Everything is shown on the app's 1–5 scale. IMDb/TMDB scores (1–10) are shrunk when they have few votes and mapped to 1–5 by a calibration that each IMDb sync learns from movies in both catalogues, so an IMDb 8.4 reads as about 3.9, as MovieLens raters would give it. External scores never feed training.
   - TMDB needs `MRS_TMDB_READ_TOKEN`. IMDb needs `MRS_IMDB_SYNC=true`; its data is licensed for personal and non-commercial use only, and each run streams about 200 MB.
   - Run once by hand with `movie-recommender sync-movies` (add `--source tmdb` or `--source imdb`). Admins can see recent runs at `GET /admin/catalog`.
 - **Learns from feedback:**
