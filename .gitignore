@@ -2,3 +2,13 @@
 *.pyc
 *.pyo
 __pycache__/
+.env
+logs/
+db/*.sqlite3*
+db/.jwt_secret
+models/.retrain.lock
+# Retrained versions live in the models volume, not git; only the baseline is committed.
+models/versions/*
+!models/versions/baseline/
+.pytest_cache/
+frontend/node_modules/

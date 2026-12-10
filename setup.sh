@@ -3,22 +3,17 @@
 # AUTHOR: DAN NJUGUNA
 # DATE: 13-04-2025
 
-# Make required directories if they do not exist
-DIRS=("data" "logs" "models" "db")
-for dir in "${DIRS[@]}"; do
-    if [ ! -d "$dir" ]; then
-        mkdir $dir
-    fi
-done
+set -euo pipefail
 
-# Install required packages
-if [ ! -f "requirements.txt" ]; then
-    echo "requirements.txt not found"
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+# Install required packages with uv (CPU-only torch, versions pinned in uv.lock)
+if ! command -v uv >/dev/null 2>&1; then
+    echo "uv not found. Install it: https://docs.astral.sh/uv/getting-started/installation/"
     exit 1
-else
-    pip install -r requirements.txt
 fi
 
+uv sync --frozen "$@"
 
-# Set up the database postgreSQL
-# sudo -u postgres psql -c "CREATE DATABASE movie_recommendations;"
+# Apply database migrations and make sure a model version is active
+uv run --no-sync movie-recommender init

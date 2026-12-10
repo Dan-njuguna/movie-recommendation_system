@@ -1,22 +1,66 @@
 name: "movie-recommender-system"
 
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: movie-recommender-system:latest
+  env_file:
+    - path: .env
+      required: false
+  volumes:
+    - models:/app/models
+    - db:/app/db
+    - logs:/app/logs
+  networks:
+    - movie-recommender-network
+
 services:
+  # One-shot initialisation: Alembic migrations and an active model. The other services
+  # wait for it, so they never race on migrations.
+  init:
+    <<: *app
+    command: ["true"]
+    environment:
+      MRS_INIT_ON_START: "1"
+    restart: "no"
+
   api:
+    <<: *app
     container_name: "movie-recommender-api"
-    build:
-      context: .
-      dockerfile: Dockerfile
+    environment:
+      MRS_INIT_ON_START: "0"
+    depends_on:
+      init:
+        condition: service_completed_successfully
     restart: unless-stopped
-    networks:
-      - movie-recommender-network
     ports:
       - "7999:8000"
-    volumes:
-      - app_volume:./app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  # Retrains every 6 hours when at least MRS_MIN_NEW_SIGNALS (default 100) new signals arrived;
+  # the API picks up a promoted model on its own.
+  trainer:
+    <<: *app
+    container_name: "movie-recommender-trainer"
+    command: ["movie-recommender", "retrain", "--every", "6h"]
+    environment:
+      MRS_INIT_ON_START: "0"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
 networks:
   movie-recommender-network:
     driver: bridge
 
 volumes:
-  app_volume:
+  models:
+  db:
+  logs:
