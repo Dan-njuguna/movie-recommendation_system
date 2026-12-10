@@ -1,10 +1,11 @@
 """Table definitions. Schema changes go through Alembic (``movie-recommender db revision``)."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     String,
+    Text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -136,3 +138,50 @@ class UserEmbedding(Base):
     n_signals: Mapped[int] = mapped_column(Integer)
     signals_until: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CatalogMovie(Base):
+    """A movie added from TMDB or IMDb after the MovieLens snapshot.
+
+    IDs are assigned from ``FIRST_CATALOG_MOVIE_ID`` up, so they never collide with MovieLens.
+    """
+
+    __tablename__ = "catalog_movies"
+
+    movie_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    tmdb_id: Mapped[int | None] = mapped_column(Integer, unique=True)
+    imdb_id: Mapped[str | None] = mapped_column(String(16), unique=True)
+    title: Mapped[str] = mapped_column(String(300))
+    year: Mapped[int | None] = mapped_column(Integer)
+    release_date: Mapped[date | None] = mapped_column(Date, index=True)
+    genres: Mapped[list[str]] = mapped_column(JSON, default=list)
+    overview: Mapped[str | None] = mapped_column(Text)
+    poster_path: Mapped[str | None] = mapped_column(String(100))
+    original_language: Mapped[str | None] = mapped_column(String(8))
+    runtime_minutes: Mapped[int | None] = mapped_column(Integer)
+    tmdb_vote_average: Mapped[float | None] = mapped_column(Float)
+    tmdb_vote_count: Mapped[int | None] = mapped_column(Integer)
+    tmdb_popularity: Mapped[float | None] = mapped_column(Float)
+    imdb_rating: Mapped[float | None] = mapped_column(Float)
+    imdb_votes: Mapped[int | None] = mapped_column(Integer)
+    sources: Mapped[list[str]] = mapped_column(JSON, default=list)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class CatalogSync(Base):
+    """One run of ``movie-recommender sync-movies`` for one source."""
+
+    __tablename__ = "catalog_syncs"
+    __table_args__ = (Index("ix_catalog_syncs_source_started", "source", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))  # running | ok | failed
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    window_start: Mapped[date | None] = mapped_column(Date)
+    fetched: Mapped[int] = mapped_column(Integer, default=0)
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    updated: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(500))

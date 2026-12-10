@@ -74,7 +74,8 @@ def delete_feedback(session: Session, table, user_id: int, movie_id: int) -> Non
 
 
 def add_events(session: Session, user_id: int, events: list[EventIn]) -> EventsOut:
-    unknown = sorted({e.movie_id for e in events if e.movie_id not in get_catalog()})
+    catalog = get_catalog()
+    unknown = sorted({e.movie_id for e in events if e.movie_id not in catalog})
     if unknown:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Unknown movie ids: {unknown}")
 
@@ -142,7 +143,8 @@ def profile(session: Session, user_id: int) -> ProfileOut:
     liked = {m for m, r in reaction_of.items() if r == "like"}
     liked |= {m for m, r in rating_of.items() if r >= LIKED_MIN_RATING and reaction_of.get(m) != "dislike"}
     liked |= {m for m in completed if m not in reaction_of and m not in rating_of}
-    genres = Counter(g for m in liked if (movie := get_catalog().get(m)) for g in movie.genres)
+    catalog = get_catalog()
+    genres = Counter(g for m in liked if (movie := catalog.get(m)) for g in movie.genres)
 
     times = [r.updated_at for r in ratings] + [r.updated_at for r in reactions] + [e.created_at for e in events]
     return ProfileOut(

@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from mrs import __version__
@@ -82,8 +82,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def index():
-        page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        return HTMLResponse(page.replace("<!-- API_DOCS_ENABLED -->", "true" if docs_enabled else "false"))
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/app-config", include_in_schema=False)
+    def app_config():
+        return JSONResponse({"docs_enabled": docs_enabled}, headers={"Cache-Control": "no-store"})
 
     return app
 

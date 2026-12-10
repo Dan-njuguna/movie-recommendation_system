@@ -50,6 +50,11 @@ button:disabled { cursor: default; opacity: .55; }
 .site-header nav a, .header-side a, .account-nav a { padding: 9px 10px; color: var(--muted); text-decoration: none; border-radius: 8px; }
 .site-header a[aria-current], .account-nav a[aria-current] { color: var(--accent); background: var(--surface); }
 .header-side { margin-left: auto; }
+.header-side .header-sign-in {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
 .brand {
   display: grid;
   place-items: center;
@@ -66,8 +71,21 @@ button:disabled { cursor: default; opacity: .55; }
 .brand span { transform: translateX(-1px) skewX(-8deg); }
 
 main { max-width: 1650px; margin: auto; padding: clamp(20px, 3vw, 44px) var(--padding) 64px; }
+.guest-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px var(--padding);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.guest-choice h2 { margin-bottom: 4px; font-size: 1.3rem; }
+.guest-choice p { margin: 0; color: var(--muted); }
 .hero { display: grid; align-content: end; min-height: clamp(300px, 43vw, 540px); position: relative; isolation: isolate; overflow: hidden; }
 .hero .hero-art { position: absolute; inset: 0; border-radius: 0; z-index: -2; }
+.hero .hero-art img { width: 52%; right: 0; object-fit: contain; object-position: center; }
 .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg, #101419, transparent 68%), linear-gradient(90deg, #101419ef, #10141902 85%); }
 .hero-copy { padding: 36px var(--padding); max-width: 850px; color: var(--ink); }
 .hero-copy h1 { font-size: clamp(2.6rem, 7vw, 6.25rem); letter-spacing: -.06em; margin-bottom: 18px; }
@@ -78,8 +96,8 @@ main { max-width: 1650px; margin: auto; padding: clamp(20px, 3vw, 44px) var(--pa
 .movie-card { display: block; overflow: hidden; border-radius: 12px; background: var(--surface); text-decoration: none; color: var(--ink); border: 1px solid var(--line); }
 .movie-card:hover { border-color: var(--accent); }
 .artwork { position: relative; display: grid; align-content: end; min-height: 90px; overflow: hidden; background: linear-gradient(135deg, #253949, #141e27); }
-.movie-card .artwork { aspect-ratio: 16 / 9; }
-.artwork img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 73% 50%; }
+.movie-card .artwork { aspect-ratio: 2 / 3; }
+.artwork img { position: absolute; width: 100%; height: 100%; object-fit: contain; object-position: center; }
 .artwork span { color: #f6f8fa; padding: 12px; font-weight: 750; font-size: clamp(1rem, 2vw, 1.4rem); }
 .hero-art span { display: none; }
 .tone-1 { background: linear-gradient(130deg, #44354e, #1c1d2a); }
@@ -118,11 +136,18 @@ dialog {
 }
 dialog::backdrop { background: #070b0dd9; }
 .dialog-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
-.detail-art { height: clamp(130px, 25vw, 220px); border-radius: 8px; margin-block: 12px; }
+.detail-overview { display: grid; grid-template-columns: minmax(100px, 180px) minmax(0, 1fr); gap: 18px; margin-block: 14px 22px; }
+.detail-art { align-self: start; aspect-ratio: 2 / 3; border-radius: 8px; }
+.movie-keywords { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 12px; padding: 0; }
+.movie-keywords li { border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; font-size: .85rem; }
+.media-credits { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .875rem; margin-bottom: 16px; }
+.media-credits img { display: block; }
+.media-credits p { margin: 0; }
 .feedback, .confirmation { margin: 16px 0; }
 dialog .movie-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); }
 
 @media (max-width: 580px) {
+  .detail-overview { grid-template-columns: minmax(85px, 28%) minmax(0, 1fr); gap: 12px; }
   .site-header { gap: 8px 12px; }
   .site-header nav { order: 1; width: 100%; }
   .site-header nav a { padding: 9px 8px; }
@@ -132,3 +157,6 @@ dialog .movie-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 1
   .activity time { grid-column: 1 / -1; }
   .movie-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr)); }
 }
+
+.badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: .7rem;
+  font-weight: 600; vertical-align: middle; background: var(--accent); color: var(--on-accent); }

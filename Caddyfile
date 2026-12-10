@@ -1,0 +1,13 @@
+{$MRS_SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	@ui path / /index.html /static/*
+	handle @ui {
+		root * /srv
+		file_server
+	}
+
+	handle {
+		reverse_proxy api:8000
+	}
+}

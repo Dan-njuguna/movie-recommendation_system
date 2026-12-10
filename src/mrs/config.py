@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +38,10 @@ class Paths:
     @property
     def db_dir(self) -> Path:
         return self.home / "db"
+
+    @property
+    def catalog_sync_lock(self) -> Path:
+        return self.db_dir / ".catalog-sync.lock"
 
     @property
     def jwt_secret_file(self) -> Path:
@@ -71,10 +76,26 @@ class Settings(BaseSettings):
     enable_docs: bool | None = None
     database_url: str | None = None
     jwt_secret: str | None = None
+    tmdb_read_token: SecretStr | None = None
     access_token_minutes: int = 60
     model_reload_seconds: float = 30.0
     min_new_signals: int = 100
     keep_versions: int = 5
+    # Catalogue sync (``movie-recommender sync-movies``).
+    catalog_reload_seconds: float = 60.0
+    tmdb_lookback_days: int = 120
+    tmdb_max_pages: int = 5
+    tmdb_min_votes: int = 20
+    imdb_sync: bool = False
+    imdb_datasets_url: str = "https://datasets.imdbws.com"
+    imdb_lookback_years: int = 2
+    imdb_min_votes: int = 1000
+    # Share of each recommendation list reserved for movies the model has not trained on yet.
+    new_release_share: float = 0.2
+
+    @property
+    def tmdb_token(self) -> str:
+        return self.tmdb_read_token.get_secret_value().strip() if self.tmdb_read_token else ""
 
     @property
     def docs_enabled(self) -> bool:

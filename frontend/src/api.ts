@@ -6,6 +6,33 @@ export type Movie = {
   avg_rating: number | null;
   imdb_url: string | null;
   tmdb_url: string | null;
+  source: "movielens" | "tmdb" | "imdb";
+  release_date: string | null;
+  poster_url: string | null;
+  overview: string | null;
+  external_rating: number | null;
+  external_votes: number | null;
+};
+
+export const isNewMovie = (movie: Movie) => movie.source !== "movielens";
+
+/** "★ 4.2" from the model, or "★ 8.1/10" from TMDB/IMDb votes for movies it has not learned yet. */
+export function ratingLabel(movie: Movie): string | null {
+  if (movie.avg_rating !== null) return `★ ${movie.avg_rating.toFixed(1)}`;
+  if (movie.external_rating !== null) return `★ ${movie.external_rating.toFixed(1)}/10`;
+  return null;
+}
+
+export type MovieMedia = {
+  imdb_videos_url: string | null;
+  source: "tmdb" | null;
+  poster_url: string | null;
+  overview: string | null;
+  runtime_minutes: number | null;
+  original_language: string | null;
+  keywords: { id: number; name: string }[];
+  trailer_url: string | null;
+  trailer_name: string | null;
 };
 
 export type Account = {

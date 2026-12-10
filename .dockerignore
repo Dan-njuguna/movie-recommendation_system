@@ -18,4 +18,5 @@ models/.retrain.lock
 tests/
 docs/
 work/
-frontend/
+frontend/node_modules/
+src/mrs/api/static/app.js

@@ -46,6 +46,18 @@ def build_parser() -> argparse.ArgumentParser:
     train = sub.add_parser("train", help="Alias for `retrain --force`.")
     _add_train_params(train)
 
+    sync = sub.add_parser("sync-movies", help="Add new movies from TMDB and IMDb to the catalogue.")
+    sync.add_argument("--source", choices=["all", "tmdb", "imdb"], default="all",
+                      help="Which source to pull (default: every enabled one).")
+    sync.add_argument("--every", type=duration, default=None, metavar="DURATION",
+                      help="Keep running, syncing every DURATION (e.g. 12h).")
+    sync.add_argument("--days", type=int, default=None,
+                      help="TMDB: look back this many days for releases (default MRS_TMDB_LOOKBACK_DAYS or 120).")
+    sync.add_argument("--max-pages", type=int, default=None,
+                      help="TMDB: pages of 20 movies to read (default MRS_TMDB_MAX_PAGES or 5).")
+    sync.add_argument("--imdb", action="store_true",
+                      help="Run the IMDb source even when MRS_IMDB_SYNC is off (non-commercial data).")
+
     activate = sub.add_parser("activate", help="Make a model version active (rollback).")
     activate.add_argument("model_version")
 
@@ -110,6 +122,25 @@ def main(argv: list[str] | None = None) -> int:
             print(retrain(**kwargs).message)
         except RetrainLocked as e:
             print(e)
+            return 1
+
+    elif args.command == "sync-movies":
+        from mrs.ingest.sync import SOURCES, SyncLocked, sync_forever, sync_movies
+
+        kwargs = {
+            "sources": SOURCES if args.source == "all" else (args.source,),
+            "days": args.days, "max_pages": args.max_pages, "force_imdb": args.imdb,
+        }
+        if args.every:
+            sync_forever(args.every, **kwargs)
+        try:
+            results = sync_movies(**kwargs)
+        except SyncLocked as e:
+            print(e)
+            return 1
+        for result in results:
+            print(result.message)
+        if any(r.status == "failed" for r in results):
             return 1
 
     elif args.command == "activate":

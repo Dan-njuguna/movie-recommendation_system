@@ -1,12 +1,14 @@
 """Public movie catalogue."""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
 from mrs.api.deps import ModelStoreDep
-from mrs.api.schemas import MovieOut, MoviePage, SimilarMovie
-from mrs.catalog import get_catalog
+from mrs.api.schemas import MovieMediaOut, MovieOut, MoviePage, SimilarMovie
+from mrs.catalog import Movie, get_catalog
+from mrs.movie_media import get_movie_media
 from mrs.recommend.engine import similar_movies
 from mrs.registry import Artifacts
 
@@ -19,12 +21,24 @@ def _avg_ratings(art: Artifacts | None) -> dict[int, float]:
     return {int(m): float(a) for m, a in zip(art.movie_ids, art.similarity.bayes_avg)}
 
 
+def _sort_rating(movie: Movie, avg: dict[int, float]) -> float:
+    """The model's Bayesian average, or the shrunk external rating for movies it has not learned."""
+    if movie.movie_id in avg:
+        return avg[movie.movie_id]
+    return 1.0 + 4.0 * movie.external_quality() if movie.is_external else 0.0
+
+
 @router.get("/movies", response_model=MoviePage, summary="Browse and search movies")
 def list_movies(
     store: ModelStoreDep,
     search: Annotated[str | None, Query(max_length=100, description="Case-insensitive title search.")] = None,
     genre: Annotated[str | None, Query(max_length=40)] = None,
-    sort: Literal["quality", "title", "year"] = "quality",
+    sort: Annotated[Literal["quality", "title", "year", "added"], Query(
+        description="`year`: newest release first. `added`: movies most recently added by a TMDB/IMDb sync first."
+    )] = "quality",
+    source: Annotated[Literal["movielens", "synced"] | None, Query(
+        description="Only MovieLens movies, or only movies added by a TMDB/IMDb sync."
+    )] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 24,
 ):
@@ -35,12 +49,17 @@ def list_movies(
         movies = [m for m in movies if needle in m.title.lower()]
     if genre:
         movies = [m for m in movies if genre in m.genres]
+    if source:
+        movies = [m for m in movies if m.is_external == (source == "synced")]
 
     avg = _avg_ratings(store.current())
     if sort == "quality":
-        movies.sort(key=lambda m: (avg.get(m.movie_id, 0.0), m.title), reverse=True)
+        movies.sort(key=lambda m: (_sort_rating(m, avg), m.title), reverse=True)
     elif sort == "year":
-        movies.sort(key=lambda m: (m.year or 0, m.title), reverse=True)
+        movies.sort(key=lambda m: (m.year or 0, m.release_date or date.min, m.title), reverse=True)
+    elif sort == "added":
+        # Synced movies first, newest id (= most recently added) first; MovieLens after.
+        movies.sort(key=lambda m: (m.is_external, m.movie_id if m.is_external else 0, m.year or 0), reverse=True)
     else:
         movies.sort(key=lambda m: m.title.lower())
 
@@ -76,3 +95,12 @@ def get_similar(movie_id: int, store: ModelStoreDep, k: Annotated[int, Query(ge=
         for m, score in similar_movies(movie_id, k, artifacts=art)
         if m in catalog
     ]
+
+
+@router.get("/movies/{movie_id}/media", response_model=MovieMediaOut, summary="Movie artwork and trailer links",
+            responses={404: {"description": "Unknown movie"}})
+def movie_media(movie_id: int):
+    movie = get_catalog().get(movie_id)
+    if movie is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Movie {movie_id} not found.")
+    return get_movie_media(movie)

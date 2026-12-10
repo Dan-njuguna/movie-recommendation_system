@@ -1,7 +1,7 @@
 """Request and response models for the API."""
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -32,6 +32,16 @@ class MovieOut(BaseModel):
     imdb_url: str | None
     tmdb_url: str | None
     avg_rating: float | None = Field(None, description="Bayesian average rating (1–5) under the active model.")
+    source: Literal["movielens", "tmdb", "imdb"] = Field(
+        "movielens", description="Where the movie came from: the MovieLens snapshot, or a TMDB/IMDb sync."
+    )
+    release_date: date | None = None
+    poster_url: str | None = None
+    overview: str | None = None
+    external_rating: float | None = Field(
+        None, description="Vote-weighted TMDB/IMDb rating (1–10), for movies added by a sync."
+    )
+    external_votes: int | None = None
 
     @classmethod
     def of(cls, movie: Movie, avg_rating: float | None = None) -> "MovieOut":
@@ -39,6 +49,9 @@ class MovieOut(BaseModel):
             movie_id=movie.movie_id, title=movie.title, year=movie.year, genres=list(movie.genres),
             imdb_url=movie.imdb_url, tmdb_url=movie.tmdb_url,
             avg_rating=round(avg_rating, 3) if avg_rating is not None else None,
+            source=movie.source, release_date=movie.release_date, poster_url=movie.poster_url,
+            overview=movie.overview, external_rating=movie.external_rating,
+            external_votes=movie.external_votes or None,
         )
 
 
@@ -47,6 +60,25 @@ class MoviePage(BaseModel):
     page: int
     size: int
     total: int
+
+
+class MovieKeyword(BaseModel):
+    id: int
+    name: str
+
+
+class MovieMediaOut(BaseModel):
+    movie_id: int
+    imdb_videos_url: str | None = None
+    source: Literal["tmdb"] | None = None
+    poster_url: str | None = None
+    backdrop_url: str | None = None
+    overview: str | None = None
+    runtime_minutes: int | None = None
+    original_language: str | None = Field(default=None, description="Original language code from TMDB.")
+    keywords: list[MovieKeyword] = Field(default_factory=list)
+    trailer_url: str | None = None
+    trailer_name: str | None = None
 
 
 class SimilarMovie(BaseModel):
@@ -186,7 +218,10 @@ class FeedbackState(BaseModel):
 class RecItemOut(BaseModel):
     movie: MovieOut
     score: float
-    source: Literal["model", "similarity", "popular"]
+    source: Literal["model", "similarity", "popular", "new"] = Field(
+        description="Why it was picked: the trained model, similarity to movies you liked, overall "
+        "quality, or a newly added movie the model has not learned yet."
+    )
 
 
 class RecommendationsOut(BaseModel):
@@ -213,6 +248,27 @@ class ModelVersionOut(BaseModel):
     gate_candidate_rmse: float | None
     gate_active_rmse: float | None
     gate_rows: int | None
+
+
+class CatalogSyncOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    source: str
+    status: Literal["running", "ok", "failed"]
+    started_at: datetime
+    finished_at: datetime | None
+    window_start: date | None
+    fetched: int
+    added: int
+    updated: int
+    error: str | None
+
+
+class CatalogStatusOut(BaseModel):
+    movielens_movies: int
+    synced_movies: int
+    recent_syncs: list[CatalogSyncOut]
 
 
 class HealthOut(BaseModel):

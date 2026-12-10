@@ -1,16 +1,34 @@
-"""The movie catalogue: MovieLens ``movies.csv`` joined with ``links.csv``."""
+"""The movie catalogue: MovieLens ``movies.csv`` joined with ``links.csv``, plus the movies that
+``movie-recommender sync-movies`` added from TMDB and IMDb (the ``catalog_movies`` table).
 
+Each process keeps one loaded catalogue and checks the database for newly synced movies at most
+every ``MRS_CATALOG_RELOAD_SECONDS``.
+"""
+
+import math
 import re
 import threading
+import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
-from mrs.config import get_paths
+from mrs.config import get_paths, get_settings
+from mrs.log import get_logger
+
+logger = get_logger(__name__)
 
 _YEAR = re.compile(r"\((\d{4})\)\s*$")
 NO_GENRES = "(no genres listed)"
+TMDB_IMAGES = "https://image.tmdb.org/t/p"
+
+# External ratings are shrunk towards a neutral prior so a few thousand (often brigaded)
+# votes cannot make a movie look like a masterpiece; see ``external_quality``. On the real
+# IMDb data, new titles rated 9.8–10 on 1–5k votes otherwise outranked Dune: Part Two.
+EXTERNAL_PRIOR_MEAN = 6.0  # on the 1–10 scale
+EXTERNAL_PRIOR_VOTES = 10_000
 
 
 @dataclass(frozen=True)
@@ -21,12 +39,89 @@ class Movie:
     genres: tuple[str, ...]
     imdb_url: str | None
     tmdb_url: str | None
+    source: str = "movielens"  # movielens | tmdb | imdb (first external source that added it)
+    release_date: date | None = None
+    poster_url: str | None = None
+    overview: str | None = None
+    external_rating: float | None = None  # vote-weighted TMDB/IMDb average, 1–10
+    external_votes: int = 0
+
+    @property
+    def is_external(self) -> bool:
+        return self.source != "movielens"
+
+    def released_by(self, today: date) -> bool:
+        if self.release_date is not None:
+            return self.release_date <= today
+        return self.year is not None and self.year <= today.year
+
+    def external_quality(self) -> float:
+        """Bayesian-shrunk external rating scaled to [0, 1] (0.5 when there are no votes)."""
+        votes = self.external_votes if self.external_rating is not None else 0
+        avg = ((EXTERNAL_PRIOR_VOTES * EXTERNAL_PRIOR_MEAN + votes * (self.external_rating or 0.0))
+               / (EXTERNAL_PRIOR_VOTES + votes))
+        return min(max((avg - 1.0) / 9.0, 0.0), 1.0)
+
+    def external_avg_5(self) -> float | None:
+        """The external rating moved onto the app's 1–5 scale, for display."""
+        if self.external_rating is None or not self.external_votes:
+            return None
+        return 1.0 + (self.external_rating - 1.0) * 4.0 / 9.0
+
+
+def display_title(name: str, year: int | None) -> str:
+    """MovieLens style ``Title (Year)``."""
+    name = name.strip()
+    return f"{name} ({year})" if year and not _YEAR.search(name) else name
+
+
+def tmdb_poster_url(path: str | None, size: str = "w500") -> str | None:
+    if path and re.fullmatch(r"/[A-Za-z0-9_-]+\.(?:jpg|png|webp)", path):
+        return f"{TMDB_IMAGES}/{size}{path}"
+    return None
+
+
+def _combined_rating(row) -> tuple[float | None, int]:
+    pairs = [(row.tmdb_vote_average, row.tmdb_vote_count), (row.imdb_rating, row.imdb_votes)]
+    pairs = [(float(a), int(n)) for a, n in pairs if a is not None and n and a > 0]
+    votes = sum(n for _, n in pairs)
+    if not votes:
+        return None, 0
+    return sum(a * n for a, n in pairs) / votes, votes
+
+
+def movie_from_row(row) -> Movie:
+    """A ``Movie`` from a ``CatalogMovie`` row."""
+    rating, votes = _combined_rating(row)
+    sources = list(row.sources or [])
+    return Movie(
+        movie_id=int(row.movie_id),
+        title=display_title(row.title, row.year),
+        year=row.year,
+        genres=tuple(row.genres or ()),
+        imdb_url=f"https://www.imdb.com/title/{row.imdb_id}/" if row.imdb_id else None,
+        tmdb_url=f"https://www.themoviedb.org/movie/{row.tmdb_id}" if row.tmdb_id else None,
+        source=sources[0] if sources else "tmdb",
+        release_date=row.release_date,
+        poster_url=tmdb_poster_url(row.poster_path),
+        overview=row.overview,
+        external_rating=round(rating, 3) if rating is not None else None,
+        external_votes=votes,
+    )
 
 
 class Catalog:
-    def __init__(self, movies: dict[int, Movie]):
+    def __init__(self, movies: dict[int, Movie], stamp: tuple = ()):
         self.movies = movies
+        self.stamp = stamp
         self.genres = sorted({g for m in movies.values() for g in m.genres})
+        self.imdb_ids = {
+            m.imdb_url.rstrip("/").rsplit("/", 1)[-1]: m.movie_id for m in movies.values() if m.imdb_url
+        }
+        self.tmdb_ids = {
+            int(m.tmdb_url.rsplit("/", 1)[-1]): m.movie_id for m in movies.values() if m.tmdb_url
+        }
+        self.external = [m for m in movies.values() if m.is_external]
 
     def __contains__(self, movie_id: int) -> bool:
         return movie_id in self.movies
@@ -34,8 +129,8 @@ class Catalog:
     def get(self, movie_id: int) -> Movie | None:
         return self.movies.get(movie_id)
 
-    @classmethod
-    def load(cls, movies_csv: Path, links_csv: Path | None = None) -> "Catalog":
+    @staticmethod
+    def load_csv(movies_csv: Path, links_csv: Path | None = None) -> dict[int, Movie]:
         df = pd.read_csv(movies_csv, usecols=["movieId", "title", "genres"])
         if links_csv is not None and links_csv.exists():
             links = pd.read_csv(links_csv, dtype={"imdbId": "string"})
@@ -57,17 +152,100 @@ class Catalog:
                 imdb_url=f"https://www.imdb.com/title/tt{row.imdbId}/" if pd.notna(row.imdbId) else None,
                 tmdb_url=f"https://www.themoviedb.org/movie/{int(row.tmdbId)}" if pd.notna(row.tmdbId) else None,
             )
-        return cls(movies)
+        return movies
+
+    @classmethod
+    def load(cls, movies_csv: Path, links_csv: Path | None = None, extra: list[Movie] = (), stamp: tuple = ()) -> "Catalog":
+        movies = cls.load_csv(movies_csv, links_csv)
+        for movie in extra:
+            movies.setdefault(movie.movie_id, movie)
+        return cls(movies, stamp)
 
 
-_cache: dict[Path, Catalog] = {}
+def _db_stamp() -> tuple | None:
+    """(count, newest update) of synced movies, or None when the table is not there yet."""
+    from sqlalchemy import func, select
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from mrs.db.engine import session_scope
+    from mrs.db.tables import CatalogMovie
+
+    try:
+        with session_scope() as session:
+            count, newest = session.execute(
+                select(func.count(), func.max(CatalogMovie.updated_at)).select_from(CatalogMovie)
+            ).one()
+        return int(count), newest
+    except SQLAlchemyError:
+        return None
+
+
+def _db_movies() -> list[Movie]:
+    from sqlalchemy import select
+
+    from mrs.db.engine import session_scope
+    from mrs.db.tables import CatalogMovie
+
+    with session_scope() as session:
+        return [movie_from_row(row) for row in session.scalars(select(CatalogMovie))]
+
+
+@dataclass
+class _Entry:
+    catalog: Catalog
+    checked_at: float
+
+
+_cache: dict[tuple[Path, str], _Entry] = {}
 _lock = threading.Lock()
 
 
+def _load(paths, stamp) -> Catalog:
+    extra = _db_movies() if stamp and stamp[0] else []
+    return Catalog.load(paths.movies_csv, paths.links_csv, extra, stamp or ())
+
+
 def get_catalog() -> Catalog:
-    """The catalogue for the current ``MRS_HOME``, loaded once per process."""
+    """The catalogue for the current ``MRS_HOME`` and database, refreshed when movies are synced."""
     paths = get_paths()
+    settings = get_settings()
+    key = (paths.movies_csv, settings.resolved_database_url())
     with _lock:
-        if paths.movies_csv not in _cache:
-            _cache[paths.movies_csv] = Catalog.load(paths.movies_csv, paths.links_csv)
-        return _cache[paths.movies_csv]
+        entry = _cache.get(key)
+        now = time.monotonic()
+        if entry is not None and now - entry.checked_at < settings.catalog_reload_seconds:
+            return entry.catalog
+        stamp = _db_stamp()
+        if entry is None or (stamp or ()) != entry.catalog.stamp:
+            try:
+                catalog = _load(paths, stamp)
+            except Exception:
+                if entry is None:
+                    raise
+                logger.exception("Catalogue reload failed; keeping the loaded one")
+                catalog = entry.catalog
+            if entry is not None and catalog is not entry.catalog:
+                logger.info("Catalogue reloaded: %d movies (%d synced)", len(catalog.movies), len(catalog.external))
+            entry = _Entry(catalog, now)
+            _cache[key] = entry
+        else:
+            entry.checked_at = now
+        return entry.catalog
+
+
+def refresh_catalog() -> Catalog:
+    """Drop this process's cached catalogue and load it again (after a sync in the same process)."""
+    paths = get_paths()
+    key = (paths.movies_csv, get_settings().resolved_database_url())
+    with _lock:
+        _cache.pop(key, None)
+    return get_catalog()
+
+
+def recency(movie: Movie, today: date, half_life_days: float = 120.0) -> float:
+    """1.0 for a movie released today, halving every ``half_life_days``."""
+    released = movie.release_date or (date(movie.year, 7, 1) if movie.year else None)
+    if released is None:
+        return 0.0
+    age = max((today - released).days, 0)
+    return math.pow(0.5, age / half_life_days)

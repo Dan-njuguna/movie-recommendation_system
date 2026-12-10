@@ -16,7 +16,10 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
-COPY . .
+COPY README.md docker-entrypoint.sh ./
+COPY src ./src
+COPY data ./data
+COPY models ./models
 # Install the package itself (non-editable, so the venv is self-contained)
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable

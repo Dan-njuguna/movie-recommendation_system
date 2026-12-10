@@ -3,7 +3,14 @@
 This documentation will not carry the heavy lifting for why I opted for Matrix Factorization formula, however, it is important to highlight that the recommender system I have created is `collaborative filtering` model. It gets the similarity in user trends and recommends the movies based on the trends. Further, it is important to note that the `IMDB Movie Dataset` is publicly available on Kaggle. Just check it out!
 
 ## What it does
-- **Web app at `/`:** browse and search the MovieLens catalogue, get recommendations under **For you**, save a watchlist, and manage your account and activity. Movie details include IMDb and TMDB links, ratings, reactions, and watched controls.
+- **Web app at `/`:** browse and search the catalogue (MovieLens plus newly synced releases), get recommendations under **For you**, save a watchlist, and manage your account and activity. Movie details include IMDb and TMDB links, ratings, reactions, and watched controls.
+- **Movie posters:** the browser resolves each title by its IMDb ID and loads the matching poster from IMDb’s image CDN. Titles without an available poster show a title card.
+- **Trailers and media:** movie details link to the IMDb video gallery. Set `MRS_TMDB_READ_TOKEN` to a TMDB API Read Access Token to add TMDB artwork, synopsis, runtime, original language, keywords, and direct trailer links where available. MR exposes these through `GET /movies/{movie_id}/media` and caches successful lookups in API worker memory. Set the token server-side in `.env` and recreate the API service with `docker compose up -d` (use `-f docker-compose.dev.yml` for development).
+- **Keeps the catalogue current:** the `catalog` service (`movie-recommender sync-movies --every 12h`) adds new releases from TMDB and, if you opt in, recent well-voted movies from IMDb's datasets. It matches movies by TMDB and IMDb ID, so nothing is added twice, and refreshes votes on each run.
+  - New movies are recommendable straight away: about 20% of each list (`MRS_NEW_RELEASE_SHARE`) is reserved for movies the model has not learned yet, ranked by genre match with what you liked (or your favourite genres), their TMDB/IMDb rating and how recent they are. They show `source = "new"`.
+  - Once people rate them, the next retrain learns them like any other movie.
+  - TMDB needs `MRS_TMDB_READ_TOKEN`. IMDb needs `MRS_IMDB_SYNC=true`; its data is licensed for personal and non-commercial use only, and each run streams about 200 MB.
+  - Run once by hand with `movie-recommender sync-movies` (add `--source tmdb` or `--source imdb`). Admins can see recent runs at `GET /admin/catalog`.
 - **Learns from feedback:**
   - A like or rating changes your next recommendations straight away, through similarity to what you liked.
   - After 3 signals, your personal model embedding is refitted on the fly.
@@ -15,7 +22,7 @@ This documentation will not carry the heavy lifting for why I opted for Matrix F
 - **Ranking:** a blend of the trained model, similarity to your likes, and a Bayesian average rating. Movies that many people rate 1 sink and movies that many people rate 5 rise. Movies you have already rated, reacted to or watched are never recommended.
 - **API reference:** Stoplight Elements at `/docs`, plus `/redoc` and `/openapi.json`, when enabled for the environment.
 
-Design and decisions: [docs/specs/0001-self-learning-recommendations.md](docs/specs/0001-self-learning-recommendations.md).
+Design and decisions: [docs/specs/0001-self-learning-recommendations.md](docs/specs/0001-self-learning-recommendations.md) and [docs/specs/0002-catalogue-sync.md](docs/specs/0002-catalogue-sync.md).
 
 ## Project layout
 ```text
@@ -27,7 +34,8 @@ src/mrs/
 ├── model/          # MatrixFactorization model
 ├── pipelines/      # training/retraining with the promotion gate, `init` bootstrap
 ├── data/           # dataset and feature-engineering helpers
-├── catalog.py      # movies.csv + links.csv (titles, genres, IMDb/TMDB links)
+├── ingest/         # catalogue sync from TMDB (discover API) and IMDb (dataset dumps)
+├── catalog.py      # movies.csv + links.csv + synced movies (titles, genres, IMDb/TMDB links)
 ├── registry.py     # model versions on disk, active-version pointer, hot reload
 ├── cli.py          # the `movie-recommender` command
 └── config.py       # paths and MRS_* settings (.env supported)
@@ -43,19 +51,35 @@ The package reads `data/`, `models/`, `db/` and `logs/` from the current directo
 **NOTE:** You need [Docker](https://docs.docker.com/get-docker/) for option A, or [uv](https://docs.astral.sh/uv/getting-started/installation/) for option B. Dependencies are pinned in `uv.lock`, and PyTorch is the CPU-only build.
 
 ### Option A: Docker
+
+Use the production image by default:
+
 ```bash
 git clone https://github.com/Dan-njuguna/movie-recommendation_system.git && cd movie-recommendation_system
 cp .env.example .env          # optional
 docker compose up -d --build
 ```
+
+For Docker development, run the development Compose file directly:
+
+```bash
+docker compose -f docker-compose.dev.yml up --build --watch
+```
+
+`ui.Dockerfile` builds React from source. In the production stack, [Caddyfile](Caddyfile) serves the UI and proxies API requests to `api:8000` on the Compose network. With local defaults, open <http://localhost/>. The development stack uses Nginx on <http://localhost:3000/>. The API uses `prod.Dockerfile` or `dev.Dockerfile`.
+
+With `--watch`, Python changes reload the API and frontend changes rebuild the UI service. The development stack uses its own Compose project and data volumes. The two stacks have different default HTTP ports. Set `MRS_PORT` to override the port for either stack.
+
 - **What starts:**
   1. `init` runs the Alembic migrations, registers the baseline model, and then exits.
-  2. `api` serves the web app on port 7999.
-  3. `trainer` retrains every 6 h.
-- **Where data lives:** the `db`, `models` and `logs` volumes, so it survives `docker compose down` (add `-v` to wipe it).
+  2. `api` serves the JSON API on the Compose network.
+  3. `ui` serves the web app and forwards API requests on the host port selected by `MRS_PORT`.
+  4. `trainer` retrains every 6 h.
+  5. `catalog` syncs new movies every 12 h (does nothing until a source is configured).
+- **Where data lives:** the `db`, `models` and `logs` volumes survive `docker compose down`. Use the same `-f` options when stopping the development stack.
 - **Pages:**
-  - Web app: <http://localhost:7999/>
-- **Logs:** `docker compose logs -f api trainer`
+  - Web app: <http://localhost/> in the default stack, or <http://localhost:3000/> in development
+- **Logs:** `docker compose logs -f ui api trainer catalog`
 
 Create an API key for a backend service or admin (printed once):
 ```bash
@@ -63,7 +87,18 @@ docker compose exec api movie-recommender api-key create --name my-backend      
 docker compose exec api movie-recommender api-key create --name ops --admin          # also manage models
 ```
 
-A plain `docker run` works too: the image's entrypoint runs `movie-recommender init` first.
+A plain API image run initializes the API with its entrypoint. Use Compose to run the separately built UI and API together.
+
+#### Public production HTTPS
+
+Point your domain’s DNS record at the server and allow inbound TCP ports 80 and 443. Add the hostname to the server’s `.env`:
+
+```dotenv
+MRS_ENV=prod
+MRS_SITE_ADDRESS=mr.example.com
+```
+
+Run `docker compose up -d --build --wait` on the production server. Caddy obtains and renews the certificate, redirects HTTP to HTTPS, and serves both the UI and API at the configured hostname. Keep the `caddy_data` volume across releases so Caddy retains its certificates. Omit `MRS_SITE_ADDRESS` for local HTTP testing. [Caddy HTTPS setup](https://caddyserver.com/docs/quick-starts/https)
 
 ### Option B: local environment
 ```bash
@@ -82,7 +117,9 @@ Open <http://localhost:8000/>. Add `--reload` in development. To prepare the dat
 | `staging` | Disabled by default. Set `MRS_ENABLE_DOCS=true` to enable. | Disabled |
 | `prod` (Docker default) | Disabled, including `/openapi.json` | Disabled |
 
-The web UI and JSON API are available in every environment. Set `MRS_ENV` in `.env` for Compose or pass it explicitly, for example `MRS_ENV=staging uv run --locked movie-recommender serve`. Restart the API after changing either setting. The default database is SQLite. PostgreSQL deployments need to supply the Psycopg 3 driver in their environment or image before setting a `postgresql+psycopg://` URL.
+Set `MRS_ENV=prod` or `MRS_ENV=staging` in `.env` when using the base Compose file. The shell can override that value, for example `MRS_ENV=staging docker compose up -d --build`. To enable docs in staging, add `MRS_ENABLE_DOCS=true` to `.env`. Apply environment changes with `docker compose up -d` so Compose can recreate the containers. The development Compose file explicitly sets `MRS_ENV=dev` and enables reload. For a non-Docker run, use `MRS_ENV=staging uv run --locked movie-recommender serve`.
+
+The web UI and JSON API are available in every environment. The default database is SQLite. PostgreSQL deployments need to supply the Psycopg 3 driver in their environment or image before setting a `postgresql+psycopg://` URL.
 
 ### Model loading
 
@@ -90,7 +127,7 @@ Each worker warms the active version during startup and reports the version it i
 
 ### Frontend development
 
-MR’s React and TypeScript source is in `frontend/src/`. FastAPI serves the built bundle at `/`, so the regular startup command and Docker image require only the Python runtime. After editing the frontend source, rebuild the checked-in JavaScript bundle:
+MR’s React and TypeScript source is in `frontend/src/`. The entry point mounts React in Strict Mode. Pages and components own their UI, shared hooks handle requests and session state, and `api.ts` handles HTTP. The build runs ESLint, including React Hooks rules, and then TypeScript. For a non-Docker run, rebuild the checked-in JavaScript bundle after editing the frontend:
 
 ```bash
 cd frontend

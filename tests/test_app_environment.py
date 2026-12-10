@@ -22,7 +22,9 @@ def test_docs_visibility(env, enable_docs, visible):
             assert client.get(url).status_code == (200 if visible else 404)
         home = client.get("/")
         assert home.status_code == 200
-        assert f'data-docs="{str(visible).lower()}"' in home.text
+        config = client.get("/app-config")
+        assert config.json() == {"docs_enabled": visible}
+        assert config.headers["Cache-Control"] == "no-store"
 
 
 def test_migrations_keep_encoded_database_url():

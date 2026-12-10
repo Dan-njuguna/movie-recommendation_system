@@ -42,7 +42,7 @@ The recommender is a static snapshot. One model was trained once on the MovieLen
 
 **Non-goals**
 - Refresh tokens, password reset, OAuth social login and rate limiting.
-- Movies outside the MovieLens catalogue.
+- Movies outside the MovieLens catalogue (superseded by [0002](0002-catalogue-sync.md)).
 - Incremental fine-tuning of the whole model.
 - A/B tests or bandits.
 - `tags.csv`.
@@ -194,6 +194,7 @@ For each `(user, movie)` the training table holds one value. Later sources overr
 - **Compose:**
   - A one-shot `init` service runs first.
   - `api` and `trainer` (`retrain --every 6h`) depend on it with `service_completed_successfully` and set `MRS_INIT_ON_START=0`, so the two never race on migrations.
+  - `ui` builds the React frontend with `ui.Dockerfile`. Production uses Caddy for static hosting and same-origin API proxying. The development image uses Nginx. The service starts after `api` becomes healthy.
   - Named volumes `models:/app/models` and `db:/app/db`.
   - The API has a Python-based healthcheck.
 
@@ -224,7 +225,7 @@ For each `(user, movie)` the training table holds one value. Later sources overr
 - `pipelines/training.py`, which becomes `build_training_table` and `retrain`
 - `model/matrix_factorization.py`: save and load take a directory
 - `cli.py`
-- `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.gitignore`, `setup.sh`, `README.md`
+- `prod.Dockerfile`, `dev.Dockerfile`, `ui.Dockerfile`, `docker-compose.yml`, `docker-compose.dev.yml`, `.dockerignore`, `.gitignore`, `setup.sh`, `README.md`
 
 **Delete:** `pipelines/prediction.py`, replaced by `recommend/engine.py`, which keeps a `recommend()` wrapper.
 
