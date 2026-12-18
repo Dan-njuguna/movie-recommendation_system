@@ -33,7 +33,7 @@ src/mrs/
 ├── db/             # SQLAlchemy engine and tables, Alembic migrations
 ├── recommend/      # feedback signals, similarity/quality, per-user fold-in, hybrid engine
 ├── model/          # MatrixFactorization model
-├── pipelines/      # training/retraining with the promotion gate, `init` bootstrap
+├── pipelines/      # training/retraining with the promotion gate, `init` bootstrap, DVC stages (experiment.py)
 ├── data/           # dataset and feature-engineering helpers
 ├── ingest/         # catalogue sync from TMDB (discover API) and IMDb (dataset dumps)
 ├── catalog.py      # movies.csv + links.csv + synced movies (titles, genres, IMDb/TMDB links)
@@ -149,6 +149,33 @@ npm run build
 - **Account:** `PATCH /me` updates display name and favorite genres. The recommender continues to learn from activity such as ratings, reactions, and watch events.
 - **Watchlist:** `GET /me/watchlist` lists saved movies. Use `PUT` and `DELETE` on `/me/watchlist/{movie_id}` to add and remove a title.
 - **Undo watched:** `DELETE /me/watch-history/{movie_id}` removes the signed-in user’s watch events for that title and invalidates the cached personal embedding. Ratings and reactions are preserved.
+
+## Model pipeline (DVC) and CI/CD
+
+The offline pipeline in [dvc.yaml](dvc.yaml) trains and evaluates a model from the MovieLens CSVs with the hyperparameters in [params.yaml](params.yaml). It needs no database, and the same commit always gives the same numbers.
+
+```bash
+uv run dvc repro                     # train -> models/candidate/, evaluate -> metrics/
+uv run dvc metrics diff main         # compare with main
+uv run dvc params diff main
+uv run dvc plots diff main           # HTML plots in dvc_plots/
+```
+
+- **`train`:** the same training code and deterministic hash split as `retrain`; writes `models/candidate/` (DVC-cached, not in git) and `metrics/train.json`.
+- **`evaluate`:** RMSE/MAE on the held-out ratings; the **promotion gate** against the committed `models/versions/baseline` on ratings neither model trained on (pass when candidate RMSE ≤ baseline × 1.02); and ranking quality of the model term (precision, recall, NDCG at 1/5/10/20, catalogue coverage). Writes `metrics/eval.json` and `metrics/plots/`.
+- Commit `dvc.lock` and `metrics/` with any change that affects the model, so the next comparison starts from the right numbers.
+
+**GitHub Actions**
+
+| Workflow | When | What |
+|---|---|---|
+| [CI](.github/workflows/ci.yml) | every push and PR | `pytest`; frontend lint, type check and build; both Docker images build; Compose files validate |
+| [Model](.github/workflows/model.yml) | PRs and `main` pushes touching data, model code, params or the pipeline | `dvc repro`, then a **CML comment** on the PR comparing this branch with the base branch and the baseline (gate table, metric deltas, ranking chart, params diff); uploads the candidate model as an artifact; **fails if the gate fails** |
+| [Release images](.github/workflows/release.yml) | `main` and `v*.*.*` tags | builds and pushes `ghcr.io/<owner>/<repo>-api` and `-ui` (tags: branch, version, short SHA) |
+
+**Optional DVC remote.** The data is small enough to stay in git, so CI retrains from scratch and needs no remote. To keep trained models between runs (and skip retraining when nothing changed), add an S3-compatible bucket: set the repository variable `DVC_REMOTE_URL` (e.g. `s3://my-bucket/mrs`) and the secrets `DVC_AWS_ACCESS_KEY_ID` / `DVC_AWS_SECRET_ACCESS_KEY`. The Model workflow then pulls before `dvc repro` and pushes from `main`. Locally: `uv run dvc remote add -d storage s3://my-bucket/mrs` and `uv run dvc push`.
+
+The offline candidate is for comparison; production still promotes models through `movie-recommender retrain` and its gate on live feedback.
 
 ## Commands
 ```bash

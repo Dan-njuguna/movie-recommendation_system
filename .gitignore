@@ -12,3 +12,6 @@ models/versions/*
 !models/versions/baseline/
 .pytest_cache/
 frontend/node_modules/
+
+# DVC
+dvc_plots/

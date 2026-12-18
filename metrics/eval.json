@@ -1,0 +1,21 @@
+{
+  "candidate": {
+    "holdout_rows": 20133,
+    "mae": 0.73676,
+    "rmse": 0.94748
+  },
+  "gate": {
+    "baseline_rmse": 0.96868,
+    "candidate_rmse": 0.9407,
+    "passed": true,
+    "rows": 4021,
+    "tolerance": 1.02
+  },
+  "ranking": {
+    "coverage_at_10": 0.10623,
+    "ndcg_at_10": 0.01152,
+    "precision_at_10": 0.01023,
+    "recall_at_10": 0.00621,
+    "users": 596
+  }
+}

@@ -1,0 +1,47 @@
+# Offline model pipeline. Run with `uv run dvc repro`; compare with `uv run dvc metrics diff main`.
+# Trains on the MovieLens CSVs only (no database), so results are reproducible per commit.
+stages:
+  train:
+    cmd: python -m mrs.pipelines.experiment train
+    deps:
+      - data/ratings.csv
+      - data/movies.csv
+      - src/mrs/pipelines/experiment.py
+      - src/mrs/pipelines/training.py
+      - src/mrs/model/matrix_factorization.py
+      - src/mrs/data/features.py
+      - src/mrs/recommend/similarity.py
+    params:
+      - train
+    outs:
+      - models/candidate
+    metrics:
+      - metrics/train.json:
+          cache: false
+
+  evaluate:
+    cmd: python -m mrs.pipelines.experiment evaluate
+    deps:
+      - models/candidate
+      - models/versions/baseline
+      - data/ratings.csv
+      - src/mrs/pipelines/experiment.py
+      - src/mrs/recommend/foldin.py
+    metrics:
+      - metrics/eval.json:
+          cache: false
+    plots:
+      - metrics/plots/ranking_at_k.json:
+          cache: false
+      - metrics/plots/error_by_rating.csv:
+          cache: false
+
+plots:
+  - Ranking quality at k (model term):
+      x: k
+      y:
+        metrics/plots/ranking_at_k.json: [precision, recall, ndcg]
+  - Mean absolute error by true rating:
+      x: rating
+      y:
+        metrics/plots/error_by_rating.csv: abs_error

@@ -1,0 +1,88 @@
+schema: '2.0'
+stages:
+  train:
+    cmd: python -m mrs.pipelines.experiment train
+    deps:
+    - path: data/movies.csv
+      hash: md5
+      md5: ed94fab72b62442ef8150d9446e000d6
+      size: 494431
+    - path: data/ratings.csv
+      hash: md5
+      md5: 325a6f09399d1c45671f187505e1a100
+      size: 2483723
+    - path: src/mrs/data/features.py
+      hash: md5
+      md5: 69ac0e4888f536dbef0bc602c200619b
+      size: 4401
+    - path: src/mrs/model/matrix_factorization.py
+      hash: md5
+      md5: 8a83bbf86aff634e16a3af902c8285fb
+      size: 3008
+    - path: src/mrs/pipelines/experiment.py
+      hash: md5
+      md5: f43384b4f5e9fb1151ea1bbae8243ed3
+      size: 9086
+    - path: src/mrs/pipelines/training.py
+      hash: md5
+      md5: 4910026430a84e50c8f20efced30ea95
+      size: 14761
+      isexec: true
+    - path: src/mrs/recommend/similarity.py
+      hash: md5
+      md5: ed5601f5c9f32218ba69ae519ddc7c06
+      size: 5296
+    params:
+      params.yaml:
+        train:
+          epochs: 10
+          batch_size: 32
+          embedding_size: 50
+    outs:
+    - path: metrics/train.json
+      hash: md5
+      md5: 5f5dc168a51ec55760a0ad9a57ba4bf9
+      size: 91
+    - path: models/candidate
+      hash: md5
+      md5: 0ed3dede4831758fc2e5be1ab62877bc.dir
+      size: 4288479
+      nfiles: 7
+  evaluate:
+    cmd: python -m mrs.pipelines.experiment evaluate
+    deps:
+    - path: data/ratings.csv
+      hash: md5
+      md5: 325a6f09399d1c45671f187505e1a100
+      size: 2483723
+    - path: models/candidate
+      hash: md5
+      md5: 0ed3dede4831758fc2e5be1ab62877bc.dir
+      size: 4288479
+      nfiles: 7
+    - path: models/versions/baseline
+      hash: md5
+      md5: 11b0a6577cf5ad120d1796b4cc654102.dir
+      size: 2302717
+      nfiles: 4
+    - path: src/mrs/pipelines/experiment.py
+      hash: md5
+      md5: f43384b4f5e9fb1151ea1bbae8243ed3
+      size: 9086
+    - path: src/mrs/recommend/foldin.py
+      hash: md5
+      md5: bb592cabafa91a716f2dc4a1f44c575f
+      size: 2154
+    outs:
+    - path: metrics/eval.json
+      hash: md5
+      md5: 1e6545877ae3643fbaf2d6ede296eb97
+      size: 385
+    - path: metrics/plots/error_by_rating.csv
+      hash: md5
+      md5: bb61a0267a14b5bd2a1cf7fa4e6240dc
+      size: 136
+    - path: metrics/plots/ranking_at_k.json
+      hash: md5
+      md5: 97bdaac22b7c3a7140f81d47b365cd0c
+      size: 359
