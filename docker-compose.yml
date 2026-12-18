@@ -3,11 +3,13 @@ name: "movie-recommender-system"
 x-app: &app
   build:
     context: .
-    dockerfile: Dockerfile
+    dockerfile: prod.Dockerfile
   image: movie-recommender-system:latest
   env_file:
     - path: .env
       required: false
+  environment: &app-env
+    MRS_ENV: "${MRS_ENV:-prod}"
   volumes:
     - models:/app/models
     - db:/app/db
@@ -22,6 +24,7 @@ services:
     <<: *app
     command: ["true"]
     environment:
+      <<: *app-env
       MRS_INIT_ON_START: "1"
     restart: "no"
 
@@ -29,19 +32,46 @@ services:
     <<: *app
     container_name: "movie-recommender-api"
     environment:
+      <<: *app-env
       MRS_INIT_ON_START: "0"
+      FORWARDED_ALLOW_IPS: "*" # API is reachable only on the Compose network behind Caddy
     depends_on:
       init:
         condition: service_completed_successfully
     restart: unless-stopped
-    ports:
-      - "7999:8000"
+    expose:
+      - "8000" # Internal HTTP port used by the UI proxy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       start_period: 20s
       retries: 3
+
+  ui:
+    build:
+      context: .
+      dockerfile: ui.Dockerfile
+      target: production
+    image: movie-recommender-ui:latest
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - target: 80 # Caddy HTTP
+        published: "${MRS_PORT:-80}" # Browser port on the host
+        protocol: tcp
+      - target: 443 # Caddy HTTPS
+        published: "${MRS_HTTPS_PORT:-443}"
+        protocol: tcp
+    environment:
+      MRS_SITE_ADDRESS: "${MRS_SITE_ADDRESS:-:80}"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    networks:
+      - movie-recommender-network
 
   # Retrains every 6 hours when at least MRS_MIN_NEW_SIGNALS (default 100) new signals arrived;
   # the API picks up a promoted model on its own.
@@ -50,6 +80,22 @@ services:
     container_name: "movie-recommender-trainer"
     command: ["movie-recommender", "retrain", "--every", "6h"]
     environment:
+      <<: *app-env
+      MRS_INIT_ON_START: "0"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Adds new releases from TMDB (needs MRS_TMDB_READ_TOKEN) and, when MRS_IMDB_SYNC=true,
+  # recent well-voted movies from IMDb's datasets. The API picks them up within
+  # MRS_CATALOG_RELOAD_SECONDS; the trainer learns them once people rate them.
+  catalog:
+    <<: *app
+    container_name: "movie-recommender-catalog"
+    command: ["movie-recommender", "sync-movies", "--every", "12h"]
+    environment:
+      <<: *app-env
       MRS_INIT_ON_START: "0"
     depends_on:
       init:
@@ -64,3 +110,5 @@ volumes:
   models:
   db:
   logs:
+  caddy_data:
+  caddy_config:

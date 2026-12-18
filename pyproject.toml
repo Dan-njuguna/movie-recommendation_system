@@ -1,6 +1,6 @@
 [project]
 name = "movie-recommendation-system"
-version = "0.3.0"
+version = "0.4.0"
 description = "Movie recommendations with a matrix factorization collaborative filtering model, served by FastAPI"
 readme = "README.md"
 authors = [
@@ -9,8 +9,10 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "dvc>=3.67.1",
     "fastapi[standard]>=0.166.0",
     "filelock>=4.4.2",
+    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pandas>=3.1.2",
     "pwdlib[argon2]>=0.4.2",
@@ -26,11 +28,14 @@ dependencies = [
 ]
 
 [project.scripts]
-movie-recommender = "movie_recommendation_system.cli:main"
+movie-recommender = "mrs.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "mrs"
 
 # CPU-only PyTorch: pull torch from the PyTorch CPU wheel index so no
 # CUDA/nvidia-* or triton packages get downloaded.
@@ -44,6 +49,7 @@ torch = { index = "pytorch-cpu" }
 
 [dependency-groups]
 dev = [
+    "dvc>=3.67.1",
     "ipykernel>=7.4.0",
     "pytest>=9.2.0",
 ]

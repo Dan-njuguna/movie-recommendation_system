@@ -1,6 +1,6 @@
 import torch
 
-from movie_recommendation_system.recommend.foldin import fold_in, score_movies
+from mrs.recommend.foldin import fold_in, score_movies
 
 
 def test_fold_in_moves_predictions_towards_the_users_ratings(client):

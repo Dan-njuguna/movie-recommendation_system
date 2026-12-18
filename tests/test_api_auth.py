@@ -37,8 +37,8 @@ def test_admin_routes_need_an_admin_key(client, service_headers, admin_headers):
 
 
 def test_revoked_key_is_rejected(client, service_headers):
-    from movie_recommendation_system.auth.api_keys import PREFIX_LENGTH, revoke_api_key
-    from movie_recommendation_system.db.engine import session_scope
+    from mrs.auth.api_keys import PREFIX_LENGTH, revoke_api_key
+    from mrs.db.engine import session_scope
 
     with session_scope() as session:
         assert revoke_api_key(session, service_headers["X-API-Key"][:PREFIX_LENGTH])
@@ -46,7 +46,7 @@ def test_revoked_key_is_rejected(client, service_headers):
 
 
 def test_expired_token_is_rejected(client, user):
-    from movie_recommendation_system.auth.tokens import create_access_token
+    from mrs.auth.tokens import create_access_token
 
     expired = create_access_token(user["id"], minutes=-1)
     assert client.get("/me", headers={"Authorization": f"Bearer {expired}"}).status_code == 401

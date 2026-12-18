@@ -1,0 +1,90 @@
+name: "movie-recommender-system-dev"
+
+x-dev: &dev
+  build:
+    dockerfile: dev.Dockerfile
+  image: movie-recommender-system:dev
+
+services:
+  init:
+    <<: *dev
+    extends:
+      file: docker-compose.yml
+      service: init
+    environment:
+      MRS_ENV: dev
+
+  api:
+    <<: *dev
+    extends:
+      file: docker-compose.yml
+      service: api
+    container_name: "movie-recommender-api-dev"
+    environment:
+      MRS_ENV: dev
+      FORWARDED_ALLOW_IPS: "127.0.0.1"
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+          ignore:
+            - __pycache__/
+            - mrs/api/static/app.js
+        - action: rebuild
+          path: ./pyproject.toml
+        - action: rebuild
+          path: ./uv.lock
+
+  ui:
+    extends:
+      file: docker-compose.yml
+      service: ui
+    build:
+      target: development
+    image: movie-recommender-ui:dev
+    environment: !reset {}
+    volumes: !reset []
+    ports: !override
+      - target: 80
+        published: "${MRS_PORT:-3000}"
+        protocol: tcp
+    develop:
+      watch:
+        - action: rebuild
+          path: ./frontend
+          ignore:
+            - node_modules/
+        - action: rebuild
+          path: ./src/mrs/api/static
+          ignore:
+            - app.js
+        - action: rebuild
+          path: ./ui.Dockerfile
+
+  trainer:
+    <<: *dev
+    extends:
+      file: docker-compose.yml
+      service: trainer
+    container_name: "movie-recommender-trainer-dev"
+    environment:
+      MRS_ENV: dev
+
+  catalog:
+    <<: *dev
+    extends:
+      file: docker-compose.yml
+      service: catalog
+    container_name: "movie-recommender-catalog-dev"
+    environment:
+      MRS_ENV: dev
+
+networks:
+  movie-recommender-network:
+    driver: bridge
+
+volumes:
+  models:
+  db:
+  logs:

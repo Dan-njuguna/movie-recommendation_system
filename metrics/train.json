@@ -1,0 +1,6 @@
+{
+  "holdout_rmse": 0.94748,
+  "n_movies": 9724,
+  "n_ratings": 100836,
+  "n_users": 610
+}

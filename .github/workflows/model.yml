@@ -1,0 +1,136 @@
+# Model pipeline: retrain with DVC and post a CML report comparing the result with the base
+# branch and with the committed baseline. Runs when anything that affects the model changes.
+name: Model
+
+on:
+  pull_request:
+    paths:
+      - "data/**"
+      - "src/mrs/model/**"
+      - "src/mrs/pipelines/**"
+      - "src/mrs/recommend/**"
+      - "src/mrs/data/**"
+      - "models/versions/baseline/**"
+      - "params.yaml"
+      - "dvc.yaml"
+      - "dvc.lock"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "ci/model_report.py"
+      - ".github/workflows/model.yml"
+  push:
+    branches: [main]
+    paths:
+      - "data/**"
+      - "src/mrs/model/**"
+      - "src/mrs/pipelines/**"
+      - "src/mrs/recommend/**"
+      - "params.yaml"
+      - "dvc.yaml"
+      - "dvc.lock"
+  workflow_dispatch:
+
+concurrency:
+  group: model-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  train-and-compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # dvc metrics/params diff read the base branch from git
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - uses: iterative/setup-cml@v2.1.0
+      - name: Install (locked)
+        run: uv sync --locked
+
+      - name: Pull cached outputs (if a DVC remote is configured)
+        if: ${{ vars.DVC_REMOTE_URL != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DVC_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DVC_AWS_SECRET_ACCESS_KEY }}
+        run: |
+          uv run dvc remote add -d -f ci "${{ vars.DVC_REMOTE_URL }}"
+          uv run dvc pull --allow-missing || true
+
+      - name: Committed dvc.lock matches the code and params
+        # Outputs are missing on a fresh runner; only changed deps/params mean someone forgot
+        # to run `dvc repro` and commit dvc.lock and metrics/.
+        run: |
+          uv run dvc status --json > status.json
+          uv run python - <<'PY'
+          import json
+          stale = sorted({stage for stage, changes in json.load(open("status.json")).items()
+                          for change in changes if isinstance(change, dict)
+                          and ({"changed deps", "changed params"} & set(change))})
+          if stale:
+              print(f"::warning::dvc.lock is stale for {', '.join(stale)}. "
+                    "Run 'uv run dvc repro' and commit dvc.lock and metrics/.")
+          PY
+
+      - name: Train and evaluate (dvc repro)
+        run: uv run dvc repro
+
+      - name: Train and evaluate the base branch on the same runner
+        # Training is not bit-identical across machines, so the comparison measures both sides here.
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+        run: |
+          git worktree add ../base "$BASE"
+          if [ -f ../base/dvc.yaml ]; then
+            (cd ../base && uv sync --locked && uv run dvc repro) || echo "::warning::Base branch pipeline failed; reporting this branch only."
+          fi
+
+      - name: Write report
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+          BASE_LABEL: ${{ github.event_name == 'pull_request' && github.base_ref || 'previous commit' }}
+        run: uv run --with matplotlib python ci/model_report.py "$BASE_LABEL" "$BASE" ../base report
+
+      - name: CML comment on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: cml comment update --target=pr --watermark-title="Model report" --no-publish report/report.md
+
+      - name: Report in the job summary
+        run: cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload candidate model
+        uses: actions/upload-artifact@v7
+        with:
+          name: candidate-model-${{ github.sha }}
+          path: |
+            models/candidate
+            metrics
+            dvc.lock
+            report
+          retention-days: 30
+
+      - name: Push outputs to the DVC remote
+        if: ${{ github.event_name == 'push' && vars.DVC_REMOTE_URL != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DVC_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DVC_AWS_SECRET_ACCESS_KEY }}
+        run: uv run dvc push
+
+      - name: Promotion gate
+        run: |
+          uv run python - <<'PY'
+          import json, sys
+          gate = json.load(open("metrics/eval.json"))["gate"]
+          if not gate["passed"]:
+              print(f"::error::Candidate RMSE {gate['candidate_rmse']:.4f} is worse than baseline "
+                    f"{gate['baseline_rmse']:.4f} x {gate['tolerance']} on {gate['rows']} held-out ratings.")
+              sys.exit(1)
+          print("Gate passed:", gate)
+          PY

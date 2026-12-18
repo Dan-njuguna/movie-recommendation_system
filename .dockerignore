@@ -18,4 +18,12 @@ models/.retrain.lock
 tests/
 docs/
 work/
-frontend/
+frontend/node_modules/
+src/mrs/api/static/app.js
+
+# DVC pipeline outputs (models/candidate is in the DVC cache, metrics are in git)
+models/candidate
+.dvc/cache
+.dvc/tmp
+metrics
+ci

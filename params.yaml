@@ -1,0 +1,6 @@
+# Hyperparameters for the DVC pipeline (dvc.yaml). Change them on a branch and CI reports
+# how the model compares with main and with the committed baseline.
+train:
+  epochs: 10
+  batch_size: 32
+  embedding_size: 50
