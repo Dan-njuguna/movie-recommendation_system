@@ -62,31 +62,48 @@ jobs:
           uv run dvc remote add -d -f ci "${{ vars.DVC_REMOTE_URL }}"
           uv run dvc pull --allow-missing || true
 
+      - name: Committed dvc.lock matches the code and params
+        # Outputs are missing on a fresh runner; only changed deps/params mean someone forgot
+        # to run `dvc repro` and commit dvc.lock and metrics/.
+        run: |
+          uv run dvc status --json > status.json
+          uv run python - <<'PY'
+          import json
+          stale = sorted({stage for stage, changes in json.load(open("status.json")).items()
+                          for change in changes if isinstance(change, dict)
+                          and ({"changed deps", "changed params"} & set(change))})
+          if stale:
+              print(f"::warning::dvc.lock is stale for {', '.join(stale)}. "
+                    "Run 'uv run dvc repro' and commit dvc.lock and metrics/.")
+          PY
+
       - name: Train and evaluate (dvc repro)
         run: uv run dvc repro
 
-      - name: Lock file is up to date
-        # Committed dvc.lock must describe what this commit produces; otherwise metrics in git
-        # (and the comparison on the next PR) would be stale.
+      - name: Train and evaluate the base branch on the same runner
+        # Training is not bit-identical across machines, so the comparison measures both sides here.
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
         run: |
-          if ! git diff --quiet -- dvc.lock metrics; then
-            echo "::warning::dvc.lock or metrics/ changed after dvc repro. Run 'uv run dvc repro' and commit dvc.lock and metrics/."
-            git --no-pager diff --stat -- dvc.lock metrics
+          git worktree add ../base "$BASE"
+          if [ -f ../base/dvc.yaml ]; then
+            (cd ../base && uv sync --locked && uv run dvc repro) || echo "::warning::Base branch pipeline failed; reporting this branch only."
           fi
 
-      - name: CML report
+      - name: Write report
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
+          BASE_LABEL: ${{ github.event_name == 'pull_request' && github.base_ref || 'previous commit' }}
+        run: uv run --with matplotlib python ci/model_report.py "$BASE_LABEL" "$BASE" ../base report
+
+      - name: CML comment on the pull request
         if: github.event_name == 'pull_request'
         env:
           REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          uv run --with matplotlib python ci/model_report.py "origin/${{ github.base_ref }}" report
-          cml comment update --target=pr --watermark-title="Model report" report/report.md
+        run: cml comment update --target=pr --watermark-title="Model report" --no-publish report/report.md
 
       - name: Report in the job summary
-        if: github.event_name != 'pull_request'
-        run: |
-          uv run python ci/model_report.py "HEAD~1" report
-          cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+        run: cat report/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload candidate model
         uses: actions/upload-artifact@v7
@@ -96,6 +113,7 @@ jobs:
             models/candidate
             metrics
             dvc.lock
+            report
           retention-days: 30
 
       - name: Push outputs to the DVC remote

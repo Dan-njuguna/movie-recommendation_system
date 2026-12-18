@@ -1,9 +1,13 @@
-"""Write the CML model report (markdown + chart) for a pull request.
+"""Write the CML model report (markdown, plus a chart for the workflow artifacts).
 
-Usage: python ci/model_report.py BASE_REF OUT_DIR
-Reads metrics/ from the working tree (this branch, after `dvc repro`) and from BASE_REF
-(e.g. origin/main) through git, so it needs no DVC remote. Exits 0; the workflow reads
-`gate.passed` itself to decide whether to fail.
+Usage: python ci/model_report.py BASE_LABEL BASE_GIT_REF BASE_DIR OUT_DIR
+
+Reads metrics/ from the working tree (this branch, after `dvc repro`) and from BASE_DIR, a
+checkout of the base branch on which the workflow also ran `dvc repro` on the same runner.
+Training is not bit-identical across machines (RMSE moved by ~0.008 between a laptop and the
+GitHub runner), so both sides are measured in the same place rather than comparing with
+numbers committed from elsewhere. Tables only: CML's image host is gone, so the chart is
+uploaded as an artifact instead of embedded. Exits 0; the workflow reads `gate.passed` itself.
 """
 
 import json
@@ -12,11 +16,11 @@ import sys
 from pathlib import Path
 
 
-def from_ref(ref: str, path: str):
+def load(base_dir: Path | None, path: str):
+    file = (base_dir / path) if base_dir else Path(path)
     try:
-        return json.loads(subprocess.run(["git", "show", f"{ref}:{path}"], check=True,
-                                         capture_output=True, text=True).stdout)
-    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        return json.loads(file.read_text())
+    except (OSError, json.JSONDecodeError):
         return None
 
 
@@ -60,11 +64,11 @@ def chart(branch: list[dict], base: list[dict] | None, out: Path) -> bool:
     return True
 
 
-def main(base_ref: str, out_dir: str) -> None:
+def main(base_ref: str, base_git_ref: str, base_dir: str, out_dir: str) -> None:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    current = json.loads(Path("metrics/eval.json").read_text())
-    base = from_ref(base_ref, "metrics/eval.json")
+    current = load(None, "metrics/eval.json")
+    base = load(Path(base_dir), "metrics/eval.json")
     gate = current["gate"]
 
     lines = ["## 🎬 Model report", ""]
@@ -91,7 +95,7 @@ def main(base_ref: str, out_dir: str) -> None:
     ]
     lines += [f"### This branch vs `{base_ref}`", ""]
     if base is None:
-        lines += [f"_No metrics on `{base_ref}` yet; showing this branch only._", ""]
+        lines += [f"_`{base_ref}` has no model pipeline yet; showing this branch only._", ""]
     lines += ["| Metric | This branch | Base | Change |", "|---|---|---|---|"]
     for label, (section, key), lower in rows:
         new = current.get(section, {}).get(key)
@@ -100,17 +104,25 @@ def main(base_ref: str, out_dir: str) -> None:
     lines += ["", "Ranking metrics score the model term alone over every movie a user did not rate in "
               "training; a held-out rating ≥ 4 counts as relevant.", ""]
 
-    branch_plot = json.loads(Path("metrics/plots/ranking_at_k.json").read_text())
-    if chart(branch_plot, from_ref(base_ref, "metrics/plots/ranking_at_k.json"), out / "ranking.png"):
-        lines += ["![Ranking quality at k](./ranking.png)", ""]
+    branch_plot = load(None, "metrics/plots/ranking_at_k.json")
+    base_plot = load(Path(base_dir), "metrics/plots/ranking_at_k.json")
+    base_by_k = {r["k"]: r for r in base_plot or []}
+    lines += ["<details><summary>Ranking at k</summary>", "",
+              "| k | Precision | Recall | NDCG |" + (" Base NDCG |" if base_by_k else ""),
+              "|---|---|---|---|" + ("---|" if base_by_k else "")]
+    for r in branch_plot:
+        row = f"| {r['k']} | {r['precision']:.4f} | {r['recall']:.4f} | {r['ndcg']:.4f} |"
+        if base_by_k:
+            row += f" {base_by_k[r['k']]['ndcg']:.4f} |" if r["k"] in base_by_k else " – |"
+        lines.append(row)
+    lines += ["", "</details>", ""]
+    chart(branch_plot, base_plot, out / "ranking.png")  # uploaded with the workflow artifacts
 
-    lines += ["<details><summary>Parameters changed</summary>", "", dvc("params", "diff", base_ref, "--md"),
-              "", "</details>", "",
-              "<details><summary>All metrics (dvc metrics diff)</summary>", "",
-              dvc("metrics", "diff", base_ref, "--md"), "", "</details>"]
+    lines += ["<details><summary>Parameters changed</summary>", "", dvc("params", "diff", base_git_ref, "--md"),
+              "", "</details>"]
     (out / "report.md").write_text("\n".join(lines) + "\n")
     print((out / "report.md").read_text())
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:5])

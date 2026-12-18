@@ -170,7 +170,7 @@ uv run dvc plots diff main           # HTML plots in dvc_plots/
 | Workflow | When | What |
 |---|---|---|
 | [CI](.github/workflows/ci.yml) | every push and PR | `pytest`; frontend lint, type check and build; both Docker images build; Compose files validate |
-| [Model](.github/workflows/model.yml) | PRs and `main` pushes touching data, model code, params or the pipeline | `dvc repro`, then a **CML comment** on the PR comparing this branch with the base branch and the baseline (gate table, metric deltas, ranking chart, params diff); uploads the candidate model as an artifact; **fails if the gate fails** |
+| [Model](.github/workflows/model.yml) | PRs and `main` pushes touching data, model code, params or the pipeline | `dvc repro` on this branch and on the base branch (same runner, because training is not bit-identical across machines), then a **CML comment** on the PR: gate vs the baseline, metric deltas vs the base branch, ranking at k, params diff. Uploads the candidate model and a ranking chart as artifacts; **fails if the gate fails** |
 | [Release images](.github/workflows/release.yml) | `main` and `v*.*.*` tags | builds and pushes `ghcr.io/<owner>/<repo>-api` and `-ui` (tags: branch, version, short SHA) |
 
 **Optional DVC remote.** The data is small enough to stay in git, so CI retrains from scratch and needs no remote. To keep trained models between runs (and skip retraining when nothing changed), add an S3-compatible bucket: set the repository variable `DVC_REMOTE_URL` (e.g. `s3://my-bucket/mrs`) and the secrets `DVC_AWS_ACCESS_KEY_ID` / `DVC_AWS_SECRET_ACCESS_KEY`. The Model workflow then pulls before `dvc repro` and pushes from `main`. Locally: `uv run dvc remote add -d storage s3://my-bucket/mrs` and `uv run dvc push`.
