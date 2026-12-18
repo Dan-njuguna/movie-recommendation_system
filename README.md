@@ -177,6 +177,8 @@ uv run dvc plots diff main           # HTML plots in dvc_plots/
 
 The offline candidate is for comparison; production still promotes models through `movie-recommender retrain` and its gate on live feedback.
 
+**Commit messages** are a single [Conventional Commits](https://www.conventionalcommits.org/) line (`type(scope)?: summary`, at most 100 characters, no body or trailers). Enable the local hook with `git config core.hooksPath .githooks` (`setup.sh` does this); the CI `Commit messages` job checks every commit in a pull request.
+
 ## Commands
 ```bash
 uv run movie-recommender init                       # migrate the DB and make sure a model is active

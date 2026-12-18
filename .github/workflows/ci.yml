@@ -14,6 +14,18 @@ permissions:
   contents: read
 
 jobs:
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: One conventional line per commit
+        run: python3 ci/check_commit_message.py --range "origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}"
+
   python:
     name: Python tests
     runs-on: ubuntu-latest
